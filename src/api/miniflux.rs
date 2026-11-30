@@ -85,6 +85,18 @@ pub struct EntryIdsDto {
     pub entry_ids: Vec<EntryId>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryIdsPage {
+    Offset(usize),
+    Before(EntryId),
+}
+
+impl VersionDto {
+    pub fn supports_entry_id_boundaries(&self) -> bool {
+        version_number(&self.version) >= (2, 3, 6)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct EntriesDto {
     pub total: usize,
@@ -230,9 +242,7 @@ impl MinifluxApi for ReqwestMinifluxApi {
         let user = self
             .send_json(self.request(Method::GET, self.endpoint("v1/me")))
             .await?;
-        let version: VersionDto = self
-            .send_json(self.request(Method::GET, self.endpoint("v1/version")))
-            .await?;
+        let version = self.version().await?;
         if version_number(&version.version) < version_number(MINIMUM_MINIFLUX_VERSION) {
             return Err(BrookletError::UnsupportedServer {
                 found: version.version,
@@ -240,6 +250,11 @@ impl MinifluxApi for ReqwestMinifluxApi {
             });
         }
         Ok(ServerIdentity { user, version })
+    }
+
+    async fn version(&self) -> Result<VersionDto, BrookletError> {
+        self.send_json(self.request(Method::GET, self.endpoint("v1/version")))
+            .await
     }
 
     async fn categories(&self) -> Result<Vec<CategoryDto>, BrookletError> {
@@ -277,11 +292,27 @@ impl MinifluxApi for ReqwestMinifluxApi {
         self.send_json(self.request(Method::GET, url)).await
     }
 
-    async fn entry_ids(&self, limit: usize, offset: usize) -> Result<EntryIdsDto, BrookletError> {
+    async fn entry_ids(
+        &self,
+        limit: usize,
+        page: EntryIdsPage,
+    ) -> Result<EntryIdsDto, BrookletError> {
         let mut url = self.endpoint("v1/entries/ids");
-        url.query_pairs_mut()
-            .append_pair("limit", &limit.to_string())
-            .append_pair("offset", &offset.to_string());
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("limit", &limit.to_string());
+            match page {
+                EntryIdsPage::Offset(offset) => {
+                    pairs.append_pair("offset", &offset.to_string());
+                }
+                EntryIdsPage::Before(id) => {
+                    pairs
+                        .append_pair("order", "id")
+                        .append_pair("direction", "desc")
+                        .append_pair("before_entry_id", &id.to_string());
+                }
+            }
+        }
         self.send_json(self.request(Method::GET, url)).await
     }
 
@@ -571,11 +602,30 @@ mod tests {
         .unwrap();
         let request = requests.recv().unwrap();
         assert!(request.contains("changed_after=940&changed_before=1001&after_entry_id=42&direction=asc&order=id&limit=100&offset=0"));
-        let ids = api.entry_ids(10_000, 10_000).await.unwrap();
+        let ids = api
+            .entry_ids(10_000, EntryIdsPage::Offset(10_000))
+            .await
+            .unwrap();
         assert_eq!(ids.entry_ids, [99, 42]);
         let request = requests.recv().unwrap();
         assert!(request.starts_with("GET /v1/entries/ids?limit=10000&offset=10000 HTTP/1.1"));
         assert!(!request.contains("status="));
+    }
+
+    #[tokio::test]
+    async fn inventory_cursor_uses_an_exclusive_id_boundary() {
+        let (base, requests) = serve(vec![response(200, r#"{"total":1,"entry_ids":[42]}"#, &[])]);
+        let api = ReqwestMinifluxApi::for_test(&base, "secret");
+        assert_eq!(
+            api.entry_ids(10_000, EntryIdsPage::Before(99))
+                .await
+                .unwrap()
+                .entry_ids,
+            [42]
+        );
+        assert!(requests.recv().unwrap().starts_with(
+            "GET /v1/entries/ids?limit=10000&order=id&direction=desc&before_entry_id=99 HTTP/1.1"
+        ));
     }
 
     #[test]

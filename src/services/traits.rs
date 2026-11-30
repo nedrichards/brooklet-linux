@@ -2,7 +2,8 @@ use async_trait::async_trait;
 
 use crate::{
     api::miniflux::{
-        CategoryDto, EntriesDto, EntryDto, EntryIdsDto, EntryQuery, FeedDto, ServerIdentity,
+        CategoryDto, EntriesDto, EntryDto, EntryIdsDto, EntryIdsPage, EntryQuery, FeedDto,
+        ServerIdentity, VersionDto,
     },
     error::BrookletError,
     model::{
@@ -14,10 +15,15 @@ use crate::{
 #[async_trait]
 pub trait MinifluxApi: Send + Sync {
     async fn validate(&self) -> Result<ServerIdentity, BrookletError>;
+    async fn version(&self) -> Result<VersionDto, BrookletError>;
     async fn categories(&self) -> Result<Vec<CategoryDto>, BrookletError>;
     async fn feeds(&self) -> Result<Vec<FeedDto>, BrookletError>;
     async fn entries(&self, query: &EntryQuery) -> Result<EntriesDto, BrookletError>;
-    async fn entry_ids(&self, limit: usize, offset: usize) -> Result<EntryIdsDto, BrookletError>;
+    async fn entry_ids(
+        &self,
+        limit: usize,
+        page: EntryIdsPage,
+    ) -> Result<EntryIdsDto, BrookletError>;
     async fn entry(&self, entry_id: EntryId) -> Result<EntryDto, BrookletError>;
     async fn set_read(&self, entry_ids: &[EntryId], read: bool) -> Result<(), BrookletError>;
     async fn set_starred(&self, entry_ids: &[EntryId], starred: bool) -> Result<(), BrookletError>;

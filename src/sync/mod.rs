@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use crate::{
     api::{
         karakeep::ReqwestKarakeepApi,
-        miniflux::{EntryDto, EntryQuery, ReqwestMinifluxApi},
+        miniflux::{EntryDto, EntryIdsPage, EntryQuery, ReqwestMinifluxApi},
     },
     error::BrookletError,
     model::{
@@ -559,12 +559,20 @@ impl AccountSyncService {
         let mut remote = std::collections::HashSet::new();
         let mut offset = 0;
         let mut bound = None;
+        let mut pagination = EntryIdsPage::Offset(0);
         loop {
-            let page = api.entry_ids(LIMIT, offset).await?;
+            let page = api.entry_ids(LIMIT, pagination).await?;
             let count = page.entry_ids.len();
             if count > LIMIT || page.entry_ids.iter().any(|id| *id <= 0) {
                 return Err(BrookletError::SyncResponse("invalid entry inventory"));
             }
+            if let EntryIdsPage::Before(before) = pagination
+                && (page.entry_ids.first().is_some_and(|id| *id >= before)
+                    || page.entry_ids.windows(2).any(|ids| ids[0] <= ids[1]))
+            {
+                return Err(BrookletError::SyncResponse("invalid entry inventory order"));
+            }
+            let last_id = page.entry_ids.last().copied();
             let added = page
                 .entry_ids
                 .into_iter()
@@ -575,17 +583,33 @@ impl AccountSyncService {
                     "inventory pagination did not advance",
                 ));
             }
-            let initial_total = *bound.get_or_insert(page.total);
-            offset += count;
-            if count == 0 || offset >= initial_total || cached.iter().all(|id| remote.contains(id))
-            {
+            if count == 0 || cached.iter().all(|id| remote.contains(id)) {
                 break;
+            }
+            if let EntryIdsPage::Offset(_) = pagination {
+                let initial_total = *bound.get_or_insert(page.total);
+                offset += count;
+                if offset >= initial_total {
+                    break;
+                }
+            }
+            // Check only when a second page is needed, using the running server's
+            // version so an in-place upgrade is picked up without reconnecting.
+            if pagination == EntryIdsPage::Offset(0)
+                && api.version().await?.supports_entry_id_boundaries()
+                && let Some(id) = last_id
+            {
+                pagination = EntryIdsPage::Before(id);
+            } else if let EntryIdsPage::Before(_) = pagination {
+                pagination = EntryIdsPage::Before(last_id.expect("nonempty inventory page"));
+            } else {
+                pagination = EntryIdsPage::Offset(offset);
             }
         }
         for id in cached.into_iter().filter(|id| !remote.contains(id)) {
             let _guard = self.mutation_lock.lock().await;
-            // Absence in an offset-paged inventory is only a hint. Confirm it
-            // individually before deleting: concurrent changes can shift those pages.
+            // Confirm inventory misses individually before deleting. Each page
+            // reflects the server state at the time of that request.
             match api.entry(id).await {
                 Err(BrookletError::Http { status: 404, .. }) => {
                     self.repository
@@ -1045,10 +1069,17 @@ mod tests {
             Ok(self.pages.lock().unwrap().pop_front().unwrap())
         }
 
+        async fn version(&self) -> Result<crate::api::miniflux::VersionDto, BrookletError> {
+            Ok(crate::api::miniflux::VersionDto {
+                version: "2.3.5".into(),
+                commit: None,
+            })
+        }
+
         async fn entry_ids(
             &self,
             _: usize,
-            _: usize,
+            _: crate::api::miniflux::EntryIdsPage,
         ) -> Result<crate::api::miniflux::EntryIdsDto, BrookletError> {
             let entry_ids: Vec<i64> = (1..=200).collect();
             Ok(crate::api::miniflux::EntryIdsDto {

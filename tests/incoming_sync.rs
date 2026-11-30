@@ -97,10 +97,14 @@ impl MinifluxApi for Api {
             entries,
         })
     }
+    async fn version(&self) -> Result<brooklet::api::miniflux::VersionDto, BrookletError> {
+        unreachable!()
+    }
+
     async fn entry_ids(
         &self,
         _: usize,
-        _: usize,
+        _: brooklet::api::miniflux::EntryIdsPage,
     ) -> Result<brooklet::api::miniflux::EntryIdsDto, BrookletError> {
         let entry_ids: Vec<i64> = vec![42, 99, 101];
         Ok(brooklet::api::miniflux::EntryIdsDto {

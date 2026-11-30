@@ -348,10 +348,14 @@ async fn sync_uses_replacement_token_and_resumes_persisted_outgoing_work() {
                 entries: vec![],
             })
         }
+        async fn version(&self) -> Result<brooklet::api::miniflux::VersionDto, BrookletError> {
+            unreachable!()
+        }
+
         async fn entry_ids(
             &self,
             _: usize,
-            _: usize,
+            _: brooklet::api::miniflux::EntryIdsPage,
         ) -> Result<brooklet::api::miniflux::EntryIdsDto, BrookletError> {
             let entry_ids: Vec<i64> = vec![42];
             Ok(brooklet::api::miniflux::EntryIdsDto {

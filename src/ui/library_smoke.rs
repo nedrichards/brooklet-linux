@@ -481,10 +481,17 @@ fn sync_journey(
                     .collect(),
             })
         }
+        async fn version(&self) -> Result<brooklet::api::miniflux::VersionDto, BrookletError> {
+            Ok(brooklet::api::miniflux::VersionDto {
+                version: "2.3.5".into(),
+                commit: None,
+            })
+        }
+
         async fn entry_ids(
             &self,
             _: usize,
-            _: usize,
+            _: brooklet::api::miniflux::EntryIdsPage,
         ) -> Result<brooklet::api::miniflux::EntryIdsDto, BrookletError> {
             let entry_ids: Vec<i64> = if self.1.load(Ordering::Acquire) {
                 vec![99, 101]

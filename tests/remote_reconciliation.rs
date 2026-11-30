@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 use brooklet::{
     api::miniflux::{
-        CategoryDto, EntriesDto, EntryDto, EntryIdsDto, EntryQuery, FeedDto, ServerIdentity,
+        CategoryDto, EntriesDto, EntryDto, EntryIdsDto, EntryIdsPage, EntryQuery, FeedDto,
+        ServerIdentity, VersionDto,
     },
     error::BrookletError,
     model::{Account, ReaderPosition, StoragePolicy, classify_http_status},
@@ -46,8 +47,9 @@ struct Server {
     probe_status: AtomicU16,
     upload_status: AtomicU16,
     inventory_hang: AtomicBool,
-    inventory_queries: Mutex<Vec<(usize, usize)>>,
+    inventory_queries: Mutex<Vec<(usize, EntryIdsPage)>>,
     repeat_inventory: AtomicBool,
+    supports_boundaries: AtomicBool,
 }
 fn status(value: &AtomicU16) -> Result<(), BrookletError> {
     let code = value.load(Ordering::Acquire);
@@ -65,6 +67,17 @@ struct Api(Arc<Server>);
 impl MinifluxApi for Api {
     async fn validate(&self) -> Result<ServerIdentity, BrookletError> {
         unreachable!()
+    }
+    async fn version(&self) -> Result<VersionDto, BrookletError> {
+        Ok(VersionDto {
+            version: if self.0.supports_boundaries.load(Ordering::Acquire) {
+                "2.3.6"
+            } else {
+                "2.3.5"
+            }
+            .into(),
+            commit: None,
+        })
     }
     async fn categories(&self) -> Result<Vec<CategoryDto>, BrookletError> {
         Ok(vec![])
@@ -122,12 +135,12 @@ impl MinifluxApi for Api {
         }
         Ok(EntriesDto { total, entries })
     }
-    async fn entry_ids(&self, limit: usize, offset: usize) -> Result<EntryIdsDto, BrookletError> {
-        self.0
-            .inventory_queries
-            .lock()
-            .unwrap()
-            .push((limit, offset));
+    async fn entry_ids(
+        &self,
+        limit: usize,
+        page: EntryIdsPage,
+    ) -> Result<EntryIdsDto, BrookletError> {
+        self.0.inventory_queries.lock().unwrap().push((limit, page));
         status(&self.0.inventory_status)?;
         if self.0.inventory_hang.load(Ordering::Acquire) {
             std::future::pending::<()>().await;
@@ -143,17 +156,16 @@ impl MinifluxApi for Api {
             .map(|entry| entry.id)
             .collect::<Vec<_>>();
         ids.sort_unstable_by(|a, b| b.cmp(a));
+        let mut offset = 0;
+        if !self.0.repeat_inventory.load(Ordering::Acquire) {
+            match page {
+                EntryIdsPage::Offset(value) => offset = value,
+                EntryIdsPage::Before(id) => ids.retain(|value| *value < id),
+            }
+        }
         Ok(EntryIdsDto {
             total: ids.len(),
-            entry_ids: ids
-                .into_iter()
-                .skip(if self.0.repeat_inventory.load(Ordering::Acquire) {
-                    0
-                } else {
-                    offset
-                })
-                .take(limit)
-                .collect(),
+            entry_ids: ids.into_iter().skip(offset).take(limit).collect(),
         })
     }
     async fn entry(&self, id: i64) -> Result<EntryDto, BrookletError> {
@@ -430,7 +442,10 @@ async fn inventory_pages_confirm_omissions_and_reject_non_progress() {
     service.sync().await.unwrap();
     assert_eq!(
         *server.inventory_queries.lock().unwrap(),
-        [(10_000, 0), (10_000, 10_000)]
+        [
+            (10_000, EntryIdsPage::Offset(0)),
+            (10_000, EntryIdsPage::Offset(10_000)),
+        ]
     );
     assert_eq!(*server.probes.lock().unwrap(), [1]);
     assert!(repo.cached_entry(1, 1).await.unwrap().is_some());
@@ -443,6 +458,27 @@ async fn inventory_pages_confirm_omissions_and_reject_non_progress() {
     ));
     assert_eq!(repo.sync_cursor(1).await.unwrap(), Some(BASE));
     assert_eq!(repo.cached_entry_ids(1).await.unwrap().len(), 10_005);
+}
+
+#[tokio::test]
+async fn inventory_uses_id_boundaries_after_a_server_upgrade() {
+    let (repo, service, server) = fixture(10_005).await;
+    server.supports_boundaries.store(true, Ordering::Release);
+    server.inventory_queries.lock().unwrap().clear();
+    server.omitted.lock().unwrap().insert(1);
+
+    service.sync().await.unwrap();
+
+    assert_eq!(
+        *server.inventory_queries.lock().unwrap(),
+        [
+            (10_000, EntryIdsPage::Offset(0)),
+            (10_000, EntryIdsPage::Before(6)),
+            (10_000, EntryIdsPage::Before(2)),
+        ]
+    );
+    assert_eq!(*server.probes.lock().unwrap(), [1]);
+    assert!(repo.cached_entry(1, 1).await.unwrap().is_some());
 }
 
 #[tokio::test]
