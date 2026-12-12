@@ -102,6 +102,7 @@ pub struct Images {
     slots: RefCell<Vec<Slot>>,
     jobs: RefCell<std::collections::HashMap<usize, Job>>,
     queued: Cell<bool>,
+    scrolled: Cell<bool>,
     resident: Cell<usize>,
     signals: RefCell<Vec<glib::SignalHandlerId>>,
     adjustment: glib::WeakRef<gtk::Adjustment>,
@@ -138,6 +139,7 @@ impl Images {
             slots: RefCell::new(Vec::new()),
             jobs: RefCell::new(std::collections::HashMap::new()),
             queued: Cell::new(false),
+            scrolled: Cell::new(false),
             resident: Cell::new(0),
             signals: RefCell::new(Vec::new()),
             adjustment: scroller.vadjustment().downgrade(),
@@ -146,11 +148,7 @@ impl Images {
         let weak = Rc::downgrade(&images);
         let signal = scroller.vadjustment().connect_value_changed(move |_| {
             if let Some(images) = weak.upgrade() {
-                for slot in images.slots.borrow_mut().iter_mut() {
-                    if slot.state == State::Deferred {
-                        slot.state = State::Waiting;
-                    }
-                }
+                images.scrolled.set(true);
                 images.queue();
             }
         });
@@ -187,7 +185,7 @@ impl Images {
     }
 
     pub fn queue(self: &Rc<Self>) {
-        if self.queued.replace(true) {
+        if self.restoring.get() || self.slots.borrow().is_empty() || self.queued.replace(true) {
             return;
         }
         let Some(scroller) = self.scroller.upgrade() else {
@@ -248,12 +246,19 @@ impl Images {
             self.jobs.borrow_mut().remove(&index);
             self.slots.borrow_mut()[index].state = State::Waiting;
         }
+        if self.jobs.borrow().len() >= 2 {
+            return;
+        }
+        let scrolled = self.scrolled.replace(false);
         let mut candidates = self
             .slots
-            .borrow()
-            .iter()
+            .borrow_mut()
+            .iter_mut()
             .enumerate()
             .filter_map(|(index, slot)| {
+                if scrolled && slot.state == State::Deferred {
+                    slot.state = State::Waiting;
+                }
                 if slot.state != State::Waiting {
                     return None;
                 }
@@ -376,40 +381,42 @@ impl Images {
         let place = super::reader::position_from_offset(&content, self.entry_id, scroll as i32);
         // Evict distant textures before installing a new one; retain their layout height.
         let mut slots = self.slots.borrow_mut();
-        let mut distant = slots
-            .iter()
-            .enumerate()
-            .filter_map(|(index, slot)| match slot.state {
-                State::Loaded(bytes) => Some((
-                    index,
-                    bytes,
-                    slot.container
-                        .upgrade()
-                        .and_then(|container| self.distance(&container, &scroller))
-                        .unwrap_or(f32::MAX),
-                )),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        distant.sort_by(|a, b| b.2.total_cmp(&a.2));
-        for (old, cost, distance) in distant {
-            if self.resident.get() + bytes <= RESIDENT_BYTES {
-                break;
-            }
-            if distance == 0.0 {
-                continue;
-            }
-            if let Some(container) = slots[old].container.upgrade() {
-                container.set_height_request(container.height());
-                while let Some(child) = container.first_child() {
-                    container.remove(&child);
+        if self.resident.get() + bytes > RESIDENT_BYTES {
+            let mut distant = slots
+                .iter()
+                .enumerate()
+                .filter_map(|(index, slot)| match slot.state {
+                    State::Loaded(bytes) => Some((
+                        index,
+                        bytes,
+                        slot.container
+                            .upgrade()
+                            .and_then(|container| self.distance(&container, &scroller))
+                            .unwrap_or(f32::MAX),
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            distant.sort_by(|a, b| b.2.total_cmp(&a.2));
+            for (old, cost, distance) in distant {
+                if self.resident.get() + bytes <= RESIDENT_BYTES {
+                    break;
                 }
-                for placeholder in &slots[old].placeholder {
-                    container.append(placeholder);
+                if distance == 0.0 {
+                    continue;
                 }
+                if let Some(container) = slots[old].container.upgrade() {
+                    container.set_height_request(container.height());
+                    while let Some(child) = container.first_child() {
+                        container.remove(&child);
+                    }
+                    for placeholder in &slots[old].placeholder {
+                        container.append(placeholder);
+                    }
+                }
+                slots[old].state = State::Deferred;
+                self.resident.set(self.resident.get() - cost);
             }
-            slots[old].state = State::Deferred;
-            self.resident.set(self.resident.get() - cost);
         }
         if self.resident.get() + bytes > RESIDENT_BYTES {
             slots[index].state = State::Deferred;
