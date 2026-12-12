@@ -323,6 +323,9 @@ struct SearchState {
     feed_ids: Rc<RefCell<Vec<Option<i64>>>>,
     category_ids: Rc<RefCell<Vec<Option<i64>>>>,
     model: ui::inbox::InboxModel,
+    list: gtk::ListView,
+    limit_hint: gtk::Label,
+    clear_filters: gtk::Button,
     status: adw::StatusPage,
     scroller: gtk::ScrolledWindow,
     generation: Rc<Cell<u64>>,
@@ -364,7 +367,17 @@ impl SearchState {
             _ => "all",
         }
         .to_string();
-        self.read.set_sensitive(scope != "inbox");
+        // Inbox is always unread. Keep the user's other filter for when
+        // they switch back, without displaying a contradictory "Read".
+        self.read
+            .parent()
+            .expect("read filter flow box child")
+            .set_visible(scope != "inbox");
+        let list = self.list.clone();
+        let filtered = feed.is_some() || category.is_some() || read.is_some() || scope != "all";
+        let clear_filters = self.clear_filters.clone();
+        let limit_hint = self.limit_hint.clone();
+        clear_filters.set_visible(false);
         self.status.set_title("Searching cached articles…");
         self.status.set_description(None);
         // Keep the mapped list alive while the next query runs. Hiding it
@@ -396,18 +409,28 @@ impl SearchState {
                     completed.borrow_mut().take();
                     match result {
                         Ok(mut entries) => {
+                            // Keep keyboard dismissal consistent with the results
+                            // actually on screen, even while a new query is pending.
+                            list.remove_css_class("unread-only-list");
+                            list.remove_css_class("read-only-list");
+                            match read {
+                                Some(false) => list.add_css_class("unread-only-list"),
+                                Some(true) => list.add_css_class("read-only-list"),
+                                None => {}
+                            }
+                            limit_hint.set_visible(entries.len() > 500);
                             entries.truncate(500);
                             let empty = entries.is_empty();
                             ui::inbox::replace(&model, entries);
                             status.set_title("No matching articles");
-                            status.set_description(Some(
-                                "Try a different search or clear the filters.",
-                            ));
+                            status.set_description(Some("Try a different search."));
+                            clear_filters.set_visible(filtered);
                             status.set_visible(empty);
                             scroller.set_visible(!empty);
                             scroller.vadjustment().set_value(0.0);
                         }
                         Err(error) => {
+                            limit_hint.set_visible(false);
                             status.set_title("Unable to search");
                             status.set_description(Some(&error.sync_message()));
                             status.set_visible(true);
@@ -4010,7 +4033,9 @@ fn install_article_search(
             // superseded requests as soon as the editable text changes.
             query.set_search_delay(0);
             query.set_widget_name("article-search-query");
-            query.set_placeholder_text(Some("Search title, feed, author and content"));
+            query.set_placeholder_text(Some("Search cached articles"));
+            query.set_tooltip_text(Some("Search title, feed, author and content"));
+            query.update_property(&[gtk::accessible::Property::Label("Search cached articles")]);
             query.set_margin_start(12);
             query.set_margin_end(12);
             query.set_margin_top(12);
@@ -4039,22 +4064,75 @@ fn install_article_search(
             category.set_tooltip_text(Some("Narrow by category"));
             filters.append(&category);
             let read = gtk::DropDown::from_strings(&["Any status", "Unread", "Read"]);
+            read.set_widget_name("article-search-read");
             read.set_tooltip_text(Some("Narrow by read status"));
             filters.append(&read);
+            for (filter, label) in [
+                (&scope, "Search scope"),
+                (&feed, "Feed"),
+                (&category, "Category"),
+                (&read, "Read status"),
+            ] {
+                filter.update_property(&[gtk::accessible::Property::Label(label)]);
+            }
+            for filter in [&feed, &category] {
+                filter.set_expression(Some(gtk::PropertyExpression::new(
+                    gtk::StringObject::static_type(),
+                    None::<gtk::Expression>,
+                    "string",
+                )));
+                filter.set_enable_search(true);
+            }
             body.append(&filters);
+            let limit_hint = gtk::Label::builder()
+                .label("Showing the 500 newest matches")
+                .css_classes(["caption", "dim-label"])
+                .visible(false)
+                .wrap(true)
+                .build();
+            limit_hint.set_widget_name("article-search-limit");
+            body.append(&limit_hint);
             let scroller = gtk::ScrolledWindow::new();
             scroller.set_vexpand(true);
             scroller.set_visible(false);
             let list =
                 gtk::ListView::new(None::<gtk::SelectionModel>, None::<gtk::ListItemFactory>);
             list.set_widget_name("article-search-results");
+            list.set_show_separators(true);
             let model = ui::inbox::configure_with_action(&list, false, reader.active_id.clone());
             scroller.set_child(Some(&list));
             let status = adw::StatusPage::new();
             status.set_vexpand(true);
             status.set_icon_name(Some("system-search-symbolic"));
+            status.add_css_class("compact");
             status.set_title("No matching articles");
-            status.set_description(Some("Try a different search or filter."));
+            let clear_filters = gtk::Button::builder()
+                .label("Clear Filters")
+                .halign(gtk::Align::Center)
+                .css_classes(["pill"])
+                .visible(false)
+                .build();
+            clear_filters.set_widget_name("article-search-clear-filters");
+            clear_filters.connect_clicked({
+                let filters = [
+                    scope.downgrade(),
+                    feed.downgrade(),
+                    category.downgrade(),
+                    read.downgrade(),
+                ];
+                let query = query.downgrade();
+                move |_| {
+                    for filter in &filters {
+                        if let Some(filter) = filter.upgrade() {
+                            filter.set_selected(0);
+                        }
+                    }
+                    if let Some(query) = query.upgrade() {
+                        query.grab_focus();
+                    }
+                }
+            });
+            status.set_child(Some(&clear_filters));
             body.append(&status);
             body.append(&scroller);
             toolbar.set_content(Some(&body));
@@ -4068,6 +4146,9 @@ fn install_article_search(
                 feed_ids: Rc::new(RefCell::new(vec![None])),
                 category_ids: Rc::new(RefCell::new(vec![None])),
                 model: model.clone(),
+                list: list.clone(),
+                limit_hint,
+                clear_filters,
                 status,
                 scroller,
                 generation: Rc::new(Cell::new(0)),
@@ -4113,17 +4194,7 @@ fn install_article_search(
             ));
             let signal = read.connect_selected_notify({
                 let state = state.clone();
-                let list = list.clone();
-                move |dropdown| {
-                    list.remove_css_class("unread-only-list");
-                    list.remove_css_class("read-only-list");
-                    match dropdown.selected() {
-                        1 => list.add_css_class("unread-only-list"),
-                        2 => list.add_css_class("read-only-list"),
-                        _ => {}
-                    }
-                    state.refresh();
-                }
+                move |_| state.refresh()
             });
             signals.borrow_mut().push((
                 read.clone().upcast::<adw::glib::Object>().downgrade(),
@@ -4157,10 +4228,15 @@ fn install_article_search(
                     if let Ok(feeds) = result
                         && let Some(model) = state.feed.model().and_downcast::<gtk::StringList>()
                     {
-                        for item in feeds {
-                            model.append(&item.title);
-                            state.feed_ids.borrow_mut().push(Some(item.id));
-                        }
+                        state
+                            .feed_ids
+                            .borrow_mut()
+                            .extend(feeds.iter().map(|item| Some(item.id)));
+                        let titles = feeds
+                            .iter()
+                            .map(|item| item.title.as_str())
+                            .collect::<Vec<_>>();
+                        model.splice(1, 0, &titles);
                     }
                 }
             });
@@ -4171,10 +4247,15 @@ fn install_article_search(
                         && let Some(model) =
                             state.category.model().and_downcast::<gtk::StringList>()
                     {
-                        for item in categories {
-                            model.append(&item.title);
-                            state.category_ids.borrow_mut().push(Some(item.id));
-                        }
+                        state
+                            .category_ids
+                            .borrow_mut()
+                            .extend(categories.iter().map(|item| Some(item.id)));
+                        let titles = categories
+                            .iter()
+                            .map(|item| item.title.as_str())
+                            .collect::<Vec<_>>();
+                        model.splice(1, 0, &titles);
                     }
                 }
             });
@@ -6517,6 +6598,7 @@ fn smoke_test_integrated_search(
     builder: &gtk::Builder,
     reader: &ReaderUi,
     inbox: &InboxUi,
+    expect_limit: bool,
 ) -> Result<(), adw::glib::BoolError> {
     fn named(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
         if widget.widget_name() == name {
@@ -6588,9 +6670,26 @@ fn smoke_test_integrated_search(
             "Saved search lost its initial scope"
         ));
     }
+    let read = named(page.upcast_ref(), "article-search-read")
+        .unwrap()
+        .downcast::<gtk::DropDown>()
+        .unwrap();
+    let clear = named(page.upcast_ref(), "article-search-clear-filters")
+        .unwrap()
+        .downcast::<gtk::Button>()
+        .unwrap();
+    let limit = named(page.upcast_ref(), "article-search-limit").unwrap();
+    query.set_text("Synthetic no such article");
+    wait_for(|| clear.is_mapped())?;
+    clear.emit_clicked();
+    assert_eq!(scope.selected(), 0);
+    assert_eq!(query.text(), "Synthetic no such article");
     query.set_text("Synthetic");
-    scope.set_selected(0);
     wait_for(|| list.model().is_some_and(|model| model.n_items() > 0) && list.is_mapped())?;
+    assert_eq!(limit.is_visible(), expect_limit);
+    if expect_limit {
+        assert_eq!(list.model().unwrap().n_items(), 500);
+    }
     // Filter changes must leave existing results mapped during debounce and
     // backend work, rather than tearing down the list's layout.
     scope.set_selected(1);
@@ -6599,7 +6698,11 @@ fn smoke_test_integrated_search(
             "Search hid existing results while updating filters"
         ));
     }
+    wait_for(|| list.has_css_class("unread-only-list"))?;
+    assert!(!read.is_visible());
     scope.set_selected(0);
+    wait_for(|| !list.has_css_class("unread-only-list"))?;
+    assert!(read.is_visible());
     if !navigation.pop() {
         return Err(adw::glib::bool_error!("Search Back failed"));
     }
@@ -6989,8 +7092,16 @@ fn smoke_test_reader_pipeline(fixture: ReaderFixture) -> Result<(), adw::glib::B
         return result;
     }
     if fixture == ReaderFixture::Search {
+        let entries = (1..=501)
+            .map(|id| entry(id, String::new()))
+            .collect::<Vec<_>>();
+        reader
+            .controller
+            .backend_handle()
+            .block_on(repository.replace_unread_snapshot(1, &entries))
+            .map_err(|error| adw::glib::bool_error!("{error}"))?;
         window.present();
-        let result = smoke_test_integrated_search(&window, &builder, &reader, &inbox);
+        let result = smoke_test_integrated_search(&window, &builder, &reader, &inbox, true);
         window.destroy();
         drop(reader);
         drop(inbox);
@@ -7016,7 +7127,7 @@ fn smoke_test_reader_pipeline(fixture: ReaderFixture) -> Result<(), adw::glib::B
         &repository,
         &replacement,
     )?;
-    smoke_test_integrated_search(&window, &builder, &reader, &inbox)?;
+    smoke_test_integrated_search(&window, &builder, &reader, &inbox, false)?;
     if fixture == ReaderFixture::Keyboard {
         window.destroy();
         drop(reader);
