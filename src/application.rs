@@ -4695,18 +4695,24 @@ fn install_window_tools(
             karakeep.add(&direct);
             let endpoint = adw::EntryRow::new();
             endpoint.set_title("Karakeep endpoint (…/api/v1/bookmarks)");
+            endpoint.set_input_purpose(gtk::InputPurpose::Url);
             endpoint.set_sensitive(false);
             karakeep.add(&endpoint);
             let key = adw::PasswordEntryRow::new();
             key.set_title("API key (required for a new endpoint)");
             key.set_sensitive(false);
             karakeep.add(&key);
+            let warning = ui::karakeep::endpoint_warning(&endpoint);
+            karakeep.add(&warning);
             signals.track(&direct, direct.connect_active_notify({
                 let endpoint = endpoint.clone();
                 let key = key.clone();
                 move |row| {
                     endpoint.set_sensitive(row.is_active());
                     key.set_sensitive(row.is_active());
+                    if !row.is_active() {
+                        key.set_text("");
+                    }
                 }
             }));
             let save_karakeep = gtk::Button::with_label("Save Karakeep settings");

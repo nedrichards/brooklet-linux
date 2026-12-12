@@ -5,6 +5,36 @@ use brooklet::{
 };
 use std::{rc::Rc, sync::Arc};
 
+pub fn endpoint_warning(endpoint: &adw::EntryRow) -> gtk::Label {
+    let warning = gtk::Label::builder()
+        .label(
+            "HTTP sends your API key and article links without encryption. Use HTTPS if available.",
+        )
+        .xalign(0.0)
+        .wrap(true)
+        .margin_top(8)
+        .css_classes(["caption", "warning"])
+        .accessible_role(gtk::AccessibleRole::Alert)
+        .visible(false)
+        .build();
+    let update = {
+        let warning = warning.downgrade();
+        move |row: &adw::EntryRow| {
+            if let Some(warning) = warning.upgrade() {
+                warning.set_visible(
+                    row.is_sensitive()
+                        && brooklet::services::url_policy::karakeep_url(&row.text())
+                            .is_ok_and(|url| url.scheme() == "http"),
+                );
+            }
+        }
+    };
+    update(endpoint);
+    endpoint.connect_changed(update.clone());
+    endpoint.connect_sensitive_notify(update);
+    warning
+}
+
 fn delivery_row(delivery: &KarakeepDelivery) -> (adw::ActionRow, gtk::Button, gtk::Button) {
     let row = adw::ActionRow::builder()
         .title(&delivery.title)
@@ -182,6 +212,17 @@ pub fn present(
 }
 
 pub fn smoke_test() -> Result<(), adw::glib::BoolError> {
+    let endpoint = adw::EntryRow::new();
+    let warning = endpoint_warning(&endpoint);
+    endpoint.set_text("HTTP://nas.local/api/v1/bookmarks");
+    assert!(warning.is_visible());
+    endpoint.set_sensitive(false);
+    assert!(!warning.is_visible());
+    endpoint.set_sensitive(true);
+    assert!(warning.is_visible());
+    endpoint.set_text("https://example.com/api/v1/bookmarks");
+    assert!(!warning.is_visible());
+
     let delivery = KarakeepDelivery {
         id: 1,
         account_id: 1,
