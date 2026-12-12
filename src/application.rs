@@ -5030,9 +5030,11 @@ fn smoke_test_image_anchor() -> Result<(), adw::glib::BoolError> {
         .default_width(400)
         .default_height(300)
         .build();
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 18);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(32);
     let image = gtk::Box::new(gtk::Orientation::Vertical, 0);
     image.set_height_request(100);
+    image.set_margin_bottom(16);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
     body.set_height_request(1200);
     content.append(&image);
@@ -5054,6 +5056,10 @@ fn smoke_test_image_anchor() -> Result<(), adw::glib::BoolError> {
                 1 => {
                     scroller.vadjustment().set_value(200.0);
                     let place = ui::reader::position_from_offset(content, 1, 200);
+                    // 32 top margin + 100 image + 16 bottom margin + 12 spacing.
+                    if place.first_visible_block != 1 || place.offset_px != 40 {
+                        failed.set(true);
+                    }
                     image.set_height_request(300);
                     ui::reader::preserve_after_image(
                         content,

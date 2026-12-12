@@ -540,17 +540,22 @@ fn inline_markup(inline: &[Inline]) -> String {
 }
 
 pub fn position_from_offset(content: &gtk::Box, entry_id: i64, scroll: i32) -> ReaderPosition {
+    // The first block includes the space above the title. Later anchors
+    // follow GTK's actual layout, including CSS padding and widget margins.
     let mut top = 0;
     let mut index = 0;
     let mut child = content.first_child();
-    while let Some(widget) = child {
-        let height = widget.height() + 18;
-        if top + height > scroll {
+    while let Some(next) = child.and_then(|widget| widget.next_sibling()) {
+        let Some(bounds) = next.compute_bounds(content) else {
+            break;
+        };
+        let y = content.margin_top() + bounds.y().round() as i32;
+        if y > scroll {
             break;
         }
-        top += height;
+        top = y;
         index += 1;
-        child = widget.next_sibling();
+        child = Some(next);
     }
     ReaderPosition {
         entry_id,
@@ -560,16 +565,18 @@ pub fn position_from_offset(content: &gtk::Box, entry_id: i64, scroll: i32) -> R
 }
 
 pub fn offset_from_position(content: &gtk::Box, position: &ReaderPosition) -> i32 {
-    let mut top = 0;
     let mut child = content.first_child();
     for _ in 0..position.first_visible_block {
-        let Some(widget) = child else {
+        let Some(next) = child.as_ref().and_then(|widget| widget.next_sibling()) else {
             break;
         };
-        top += widget.height() + 18;
-        child = widget.next_sibling();
+        child = Some(next);
     }
-    top + position.offset_px
+    let top = child
+        .filter(|widget| widget.prev_sibling().is_some())
+        .and_then(|widget| widget.compute_bounds(content))
+        .map_or(0, |bounds| content.margin_top() + bounds.y().round() as i32);
+    top.saturating_add(position.offset_px)
 }
 
 pub fn preserve_after_image(
