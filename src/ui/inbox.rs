@@ -474,6 +474,9 @@ pub fn refresh_open_marker(list: &gtk::ListView, open_id: Option<i64>) {
                 .widget_name()
                 .strip_prefix("article-")
                 .and_then(|id| id.parse::<i64>().ok())
+                // Rebinding already refreshes metadata. Only the old and new
+                // open rows need a model lookup during reader navigation.
+                && widget.has_css_class("open-article") != (Some(entry_id) == open_id)
                 && let Some(position) = position_of_id(list, entry_id)
                 && let Some(selection) = list.model().and_downcast::<gtk::SingleSelection>()
                 && let Some(entry) = selection.item(position).and_downcast::<EntryObject>()
@@ -493,7 +496,9 @@ pub fn refresh_open_marker(list: &gtk::ListView, open_id: Option<i64>) {
 }
 
 pub fn selected_id(list: &gtk::ListView) -> Option<i64> {
-    selected_from_list(list).map(|entry| entry.id)
+    let selection = list.model().and_downcast::<gtk::SingleSelection>()?;
+    let item = selection.selected_item().and_downcast::<EntryObject>()?;
+    Some(item.entry().id)
 }
 
 pub fn select_id(list: &gtk::ListView, entry_id: i64) -> bool {
@@ -879,6 +884,13 @@ mod tests {
             None
         }
         let row = row_named(list.upcast_ref(), "article-100").expect("updated row remains mapped");
+        refresh_open_marker(&list, Some(100));
+        assert!(row.has_css_class("open-article"));
+        refresh_open_marker(&list, Some(100));
+        assert!(row.has_css_class("open-article"));
+        refresh_open_marker(&list, None);
+        assert!(!row.has_css_class("open-article"));
+        assert_eq!(model.selection.selected(), 100);
         let content = row.first_child().unwrap();
         let title = content.first_child().and_downcast::<gtk::Label>().unwrap();
         assert!(
