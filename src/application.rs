@@ -4641,10 +4641,25 @@ fn install_window_tools(
                 }
             }));
             page.add(&account_group);
+            // Keep feedback above the active dialog. A slow operation may
+            // also finish after Preferences has already closed.
+            let notify = Rc::new({
+                let dialog = dialog.downgrade();
+                let overlay = toast.downgrade();
+                move |message: adw::Toast| {
+                    message.set_use_markup(false);
+                    if let Some(dialog) = dialog.upgrade().filter(|dialog| dialog.is_mapped()) {
+                        dialog.add_toast(message);
+                    } else if let Some(overlay) = overlay.upgrade() {
+                        overlay.add_toast(message);
+                    }
+                }
+            });
             let storage = adw::PreferencesGroup::new();
             storage.set_title("Local cache");
             let days = adw::SpinRow::with_range(1.0, 3650.0, 1.0);
             days.set_title("Keep read articles for days");
+            days.set_sensitive(false);
             storage.add(&days);
             let image_cache = adw::ActionRow::new();
             image_cache.set_title("Article images");
@@ -4656,15 +4671,15 @@ fn install_window_tools(
             image_cache.set_activatable_widget(Some(&clear_images));
             signals.track(&clear_images, clear_images.connect_clicked({
                 let controller = controller.clone();
-                let toast = toast.clone();
+                let notify = notify.clone();
                 move |button| {
                     button.set_sensitive(false);
                     controller.clear_image_cache({
                         let button = button.downgrade();
-                        let toast = toast.clone();
+                        let notify = notify.clone();
                         move |result| {
                             if let Some(button) = button.upgrade() { button.set_sensitive(true); }
-                            toast.add_toast(adw::Toast::new(if result.is_ok() { "Cached images cleared" } else { "Could not clear cached images" }));
+                            notify(adw::Toast::new(if result.is_ok() { "Cached images cleared" } else { "Could not clear cached images" }));
                         }
                     });
                 }
@@ -4751,14 +4766,15 @@ fn install_window_tools(
             controller.storage_policy({
                 let signals = signals.clone();
                 let controller = controller.clone();
-                let toast = toast.clone();
+                let notify = notify.clone();
                 let days = days.clone();
                 move |result| match result {
                     Ok(policy) => {
                         days.set_value(policy.retain_read_days.unwrap_or(30) as f64);
+                        days.set_sensitive(true);
                         signals.track(&days, days.connect_value_notify({
                             let controller = controller.clone();
-                            let toast = toast.clone();
+                            let notify = notify.clone();
                             move |row| {
                                 controller.save_storage_policy(
                                     brooklet::model::StoragePolicy {
@@ -4766,10 +4782,10 @@ fn install_window_tools(
                                         keep_at_most: policy.keep_at_most,
                                     },
                                     {
-                                        let toast = toast.clone();
+                                        let notify = notify.clone();
                                         move |result| {
                                             if let Err(error) = result {
-                                                toast.add_toast(adw::Toast::new(
+                                                notify(adw::Toast::new(
                                                     &error.sync_message(),
                                                 ));
                                             }
@@ -4779,14 +4795,14 @@ fn install_window_tools(
                             }
                         }));
                     }
-                    Err(error) => toast.add_toast(adw::Toast::new(&error.sync_message())),
+                    Err(error) => notify(adw::Toast::new(&error.sync_message())),
                 }
             });
             controller.karakeep_config({
                 let save = save_karakeep.clone();
                 let direct = direct.clone();
                 let endpoint = endpoint.clone();
-                let toast = toast.clone();
+                let notify = notify.clone();
                 move |result| {
                     save.set_sensitive(true);
                     direct.set_sensitive(true);
@@ -4796,7 +4812,7 @@ fn install_window_tools(
                         endpoint.set_text(config.direct_endpoint.as_deref().unwrap_or(""));
                     }
                     Ok(None) => {}
-                    Err(error) => toast.add_toast(adw::Toast::new(&error.karakeep_message())),
+                    Err(error) => notify(adw::Toast::new(&error.karakeep_message())),
                     }
                 }
             });
@@ -4806,7 +4822,7 @@ fn install_window_tools(
                 let direct = direct.clone();
                 let endpoint = endpoint.clone();
                 let key = key.clone();
-                let toast = toast.clone();
+                let notify = notify.clone();
                 move |button| {
                     if !button.is_sensitive() { return; }
                     button.set_sensitive(false);
@@ -4829,7 +4845,7 @@ fn install_window_tools(
                         },
                         (!secret.is_empty()).then_some(secret),
                         {
-                            let toast = toast.clone();
+                            let notify = notify.clone();
                             let button = button.clone();
                             let direct = direct.clone();
                             let endpoint = endpoint.clone();
@@ -4842,10 +4858,10 @@ fn install_window_tools(
                                 key.set_sensitive(direct.is_active());
                                 match result {
                                 Ok(()) => {
-                                    toast.add_toast(adw::Toast::new("Karakeep settings saved"))
+                                    notify(adw::Toast::new("Karakeep settings saved"))
                                 }
                                 Err(error) => {
-                                    toast.add_toast(adw::Toast::new(&error.karakeep_message()))
+                                    notify(adw::Toast::new(&error.karakeep_message()))
                                 }
                                 }
                             }
