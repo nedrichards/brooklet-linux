@@ -15,8 +15,13 @@ listview.article-list > row:focus-visible {
   outline-offset: -3px;
 }
 
+.article-row:dir(rtl) {
+  border-left: none;
+  border-right: 3px solid transparent;
+}
+
 .article-row.open-article {
-  border-left-color: var(--accent-color);
+  border-color: var(--accent-color);
 }
 
 /* The insertion changes layout once; only the restored content fades in.
@@ -38,6 +43,12 @@ listview.article-list > row:focus-visible {
   border-left: 3px solid color-mix(in srgb, var(--accent-color) 55%, transparent);
   color: var(--window-fg-color);
   padding: 6px 0 6px 16px;
+}
+
+.reader-quote:dir(rtl) {
+  border-left: none;
+  border-right: 3px solid color-mix(in srgb, var(--accent-color) 55%, transparent);
+  padding: 6px 16px 6px 0;
 }
 
 .reader-code,
