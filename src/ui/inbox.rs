@@ -158,6 +158,14 @@ pub fn configure_with_action(
         // Bound shaping/layout for long titles, including search results.
         title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         title.add_css_class("article-title");
+        title.set_has_tooltip(true);
+        title.connect_query_tooltip(|title, _, _, _, tooltip| {
+            if !title.layout().is_ellipsized() {
+                return false;
+            }
+            tooltip.set_text(Some(&title.text()));
+            true
+        });
         content.append(&title);
 
         let metadata = gtk::Label::new(None);
