@@ -867,20 +867,44 @@ impl SyncService for AccountSyncService {
         let _guard = self.sync_lock.lock().await;
         let _mutation_guard = self.mutation_lock.lock().await;
         let account = self.configured_account().await?;
+        // Only a validated direct save may change the destination of a stored
+        // key. Queued direct deliveries still use it after switching routes.
+        let previous_endpoint = self
+            .repository
+            .karakeep_config(account.id)
+            .await?
+            .and_then(|previous| previous.direct_endpoint);
         if config.route != KarakeepRoute::Direct {
             return self
                 .repository
-                .save_karakeep_config(account.id, config)
+                .save_karakeep_config(
+                    account.id,
+                    &KarakeepConfig {
+                        route: config.route,
+                        direct_endpoint: previous_endpoint,
+                    },
+                )
                 .await;
         }
         let endpoint = config
             .direct_endpoint
             .as_deref()
             .ok_or(BrookletError::InvalidSetup("a Karakeep API endpoint"))?;
-        crate::services::url_policy::karakeep_url(endpoint)?;
+        let destination = crate::services::url_policy::karakeep_url(endpoint)?;
+        let key = key.filter(|key| !key.trim().is_empty());
+        if key.is_none()
+            && previous_endpoint
+                .as_deref()
+                .and_then(|value| crate::services::url_policy::karakeep_url(value).ok())
+                .as_ref()
+                != Some(&destination)
+        {
+            return Err(BrookletError::InvalidSetup(
+                "a Karakeep API key for this endpoint",
+            ));
+        }
         let old_key = self.secrets.load_karakeep_key(account.id).await?;
         let key = key
-            .filter(|key| !key.trim().is_empty())
             .or_else(|| old_key.clone())
             .filter(|key| !key.trim().is_empty())
             .ok_or(BrookletError::InvalidSetup("a Karakeep API key"))?;

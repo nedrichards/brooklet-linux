@@ -4596,7 +4596,7 @@ fn install_window_tools(
             endpoint.set_sensitive(false);
             karakeep.add(&endpoint);
             let key = adw::PasswordEntryRow::new();
-            key.set_title("API key (leave blank to keep saved key)");
+            key.set_title("API key (required for a new endpoint)");
             key.set_sensitive(false);
             karakeep.add(&key);
             signals.track(&direct, direct.connect_active_notify({

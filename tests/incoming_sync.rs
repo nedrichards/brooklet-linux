@@ -584,7 +584,37 @@ async fn direct_settings_require_valid_endpoint_key_and_server_before_persistenc
             .is_err()
     );
     assert_ne!(repo.karakeep_config(1).await.unwrap(), Some(config.clone()));
-    // Retaining a readable saved key needs no keyring write.
+    // A route toggle cannot substitute an unchecked destination, even for
+    // previously queued deliveries.
+    let calls = direct_server.calls.lock().unwrap().len();
+    config.route = KarakeepRoute::Miniflux;
+    service.save_karakeep_config(&config, None).await.unwrap();
+    let original = "http://karakeep.example/api/v1/bookmarks";
+    assert_eq!(
+        repo.karakeep_config(1)
+            .await
+            .unwrap()
+            .unwrap()
+            .direct_endpoint
+            .as_deref(),
+        Some(original)
+    );
+    config.route = KarakeepRoute::Direct;
+    for changed in [
+        "http://other.example/api/v1/bookmarks",
+        "http://karakeep.example/new/api/v1/bookmarks",
+        "https://karakeep.example/api/v1/bookmarks",
+        "http://karakeep.example:81/api/v1/bookmarks",
+    ] {
+        config.direct_endpoint = Some(changed.into());
+        assert!(matches!(
+            service.save_karakeep_config(&config, None).await,
+            Err(BrookletError::InvalidSetup(_))
+        ));
+    }
+    assert_eq!(direct_server.calls.lock().unwrap().len(), calls);
+    // Retaining a readable saved key on the same endpoint needs no keyring write.
+    config.direct_endpoint = Some("http://KARAKEEP.example:80/api/v1/bookmarks/".into());
     service.save_karakeep_config(&config, None).await.unwrap();
     assert_eq!(
         direct_server.calls.lock().unwrap().last().unwrap().1,
