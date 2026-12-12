@@ -514,15 +514,7 @@ impl BrookletApplication {
                 return;
             }
 
-            let style = gtk::CssProvider::new();
-            style.load_from_resource("/com/nedrichards/brooklet/style.css");
-            if let Some(display) = gtk::gdk::Display::default() {
-                gtk::style_context_add_provider_for_display(
-                    &display,
-                    &style,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-                );
-            }
+            install_styles();
 
             let builder = gtk::Builder::from_resource("/com/nedrichards/brooklet/ui/window.ui");
             let window: adw::ApplicationWindow = builder
@@ -7261,6 +7253,7 @@ pub fn search_test() -> Result<(), adw::glib::BoolError> {
     adw::init()?;
     let _desktop = ui::test_support::Desktop::install();
     register_resources();
+    install_styles();
     smoke_test_reader_pipeline(ReaderFixture::Search)
 }
 
@@ -7299,14 +7292,7 @@ pub fn click_test() -> Result<(), adw::glib::BoolError> {
     adw::init()?;
     let _desktop = ui::test_support::Desktop::install();
     register_resources();
-    let style = gtk::CssProvider::new();
-    style.load_from_resource("/com/nedrichards/brooklet/style.css");
-    let display = gtk::gdk::Display::default().unwrap();
-    gtk::style_context_add_provider_for_display(
-        &display,
-        &style,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+    install_styles();
     smoke_test_reader_pipeline(ReaderFixture::Click)
 }
 
@@ -7399,6 +7385,17 @@ pub fn smoke_test() -> Result<(), adw::glib::BoolError> {
     ui::paging::smoke_test()?;
     ui::library::smoke_test()?;
     smoke_test_reader_pipeline(ReaderFixture::Full)
+}
+
+fn install_styles() {
+    let style = gtk::CssProvider::new();
+    style.load_from_resource("/com/nedrichards/brooklet/style.css");
+    let display = gtk::gdk::Display::default().unwrap();
+    gtk::style_context_add_provider_for_display(
+        &display,
+        &style,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
 }
 
 fn register_resources() {
