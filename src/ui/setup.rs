@@ -23,7 +23,7 @@ pub fn present(
     let success_detail: gtk::Label = object(&builder, "success_detail");
     let continue_button: gtk::Button = object(&builder, "continue_button");
     let configured_account = Rc::new(RefCell::new(None::<Account>));
-    let on_complete: Rc<dyn Fn(Account)> = Rc::new(on_complete);
+    complete_on_close(&dialog, configured_account.clone(), on_complete);
 
     let update_submit = {
         let server_entry = server_entry.clone();
@@ -63,6 +63,7 @@ pub fn present(
         let success_content = success_content.clone();
         let success_title = success_title.clone();
         let success_detail = success_detail.clone();
+        let continue_button = continue_button.clone();
         let configured_account = configured_account.clone();
         move || {
             if !connect_button.is_sensitive() {
@@ -93,6 +94,7 @@ pub fn present(
                 let success_content = success_content.clone();
                 let success_title = success_title.clone();
                 let success_detail = success_detail.clone();
+                let continue_button = continue_button.clone();
                 let configured_account = configured_account.clone();
                 move |result| {
                     progress_box.set_visible(false);
@@ -107,6 +109,7 @@ pub fn present(
                             *configured_account.borrow_mut() = Some(account);
                             form_content.set_visible(false);
                             success_content.set_visible(true);
+                            continue_button.grab_focus();
                         }
                         Err(error) => {
                             error_label.set_label(&error.setup_message());
@@ -148,11 +151,9 @@ pub fn present(
     signals.track(
         &continue_button,
         continue_button.connect_clicked({
-            let dialog = dialog.clone();
-            let configured_account = configured_account.clone();
+            let dialog = dialog.downgrade();
             move |_| {
-                if let Some(account) = configured_account.borrow_mut().take() {
-                    on_complete(account);
+                if let Some(dialog) = dialog.upgrade() {
                     dialog.close();
                 }
             }
@@ -161,6 +162,40 @@ pub fn present(
 
     dialog.present(Some(parent));
     server_entry.grab_focus();
+}
+
+// The account is already committed when the welcome page appears. Escape
+// and the header close button must start the same initial sync as Continue.
+fn complete_on_close(
+    dialog: &adw::Dialog,
+    configured: Rc<RefCell<Option<Account>>>,
+    on_complete: impl Fn(Account) + 'static,
+) {
+    dialog.connect_closed(move |_| {
+        if let Some(account) = configured.take() {
+            on_complete(account);
+        }
+    });
+}
+
+pub fn smoke_test() {
+    for success in [false, true] {
+        let dialog = adw::Dialog::new();
+        let configured = success.then(|| Account {
+            id: 1,
+            server_url: "https://example.invalid".into(),
+            username: "reader".into(),
+            server_version: "2.3.6".into(),
+        });
+        let calls = Rc::new(std::cell::Cell::new(0));
+        complete_on_close(&dialog, Rc::new(RefCell::new(configured)), {
+            let calls = calls.clone();
+            move |_| calls.set(calls.get() + 1)
+        });
+        dialog.emit_by_name::<()>("closed", &[]);
+        dialog.emit_by_name::<()>("closed", &[]);
+        assert_eq!(calls.get(), i32::from(success));
+    }
 }
 
 fn object<T: adw::glib::object::IsA<adw::glib::Object> + Clone + 'static>(

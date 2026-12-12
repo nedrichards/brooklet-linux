@@ -7281,6 +7281,7 @@ pub fn smoke_test() -> Result<(), adw::glib::BoolError> {
     }
     smoke_test_image_anchor()?;
     ui::signal_scope::smoke_test()?;
+    ui::setup::smoke_test();
     ui::reconnect::smoke_test()?;
     ui::karakeep::smoke_test()?;
     ui::sync_health::smoke_test()?;
