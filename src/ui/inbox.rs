@@ -413,18 +413,19 @@ pub fn append_page(model: &InboxModel, mut entries: Vec<Entry>) {
     }
 }
 
+fn find_row(model: &InboxModel, matches: impl Fn(&Entry) -> bool) -> Option<(u32, EntryObject)> {
+    (0..model.store.n_items()).find_map(|position| {
+        let object = model.store.item(position).and_downcast::<EntryObject>()?;
+        let found = matches(&object.entry());
+        found.then_some((position, object))
+    })
+}
+
 pub fn update_entry(model: &InboxModel, entry: Entry) -> bool {
-    let Some(position) = (0..model.store.n_items())
-        .find(|position| entry_at(model, *position).is_some_and(|item| item.id == entry.id))
-    else {
+    let Some((_, object)) = find_row(model, |item| item.id == entry.id) else {
         return false;
     };
-    model
-        .store
-        .item(position)
-        .and_downcast::<EntryObject>()
-        .unwrap()
-        .update(entry);
+    object.update(entry);
     true
 }
 
@@ -564,26 +565,22 @@ pub fn position_of_id(list: &gtk::ListView, entry_id: i64) -> Option<u32> {
 }
 
 pub fn entry_by_id(model: &InboxModel, entry_id: i64) -> Option<Entry> {
-    (0..model.store.n_items())
-        .find_map(|position| entry_at(model, position).filter(|entry| entry.id == entry_id))
+    let (_, object) = find_row(model, |item| item.id == entry_id)?;
+    Some(object.entry().clone())
 }
 
 pub fn remove_entry(model: &InboxModel, entry_id: i64) -> Option<Entry> {
-    let position = (0..model.store.n_items())
-        .find(|position| entry_at(model, *position).is_some_and(|entry| entry.id == entry_id))?;
-    let entry = entry_at(model, position)?;
+    let (position, object) = find_row(model, |item| item.id == entry_id)?;
+    let entry = object.entry().clone();
     model.store.remove(position);
     Some(entry)
 }
 
 pub fn insert_entry(model: &InboxModel, entry: Entry, reveal: bool) -> EntryObject {
-    let position = (0..model.store.n_items())
-        .find(|position| {
-            entry_at(model, *position).is_some_and(|existing| {
-                (existing.published_at_ms, existing.id) < (entry.published_at_ms, entry.id)
-            })
-        })
-        .unwrap_or_else(|| model.store.n_items());
+    let position = find_row(model, |existing| {
+        (existing.published_at_ms, existing.id) < (entry.published_at_ms, entry.id)
+    })
+    .map_or_else(|| model.store.n_items(), |(position, _)| position);
     let object = EntryObject::new(entry);
     object.set_reveal_pending(reveal);
     model.store.insert(position, &object);
