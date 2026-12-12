@@ -28,10 +28,14 @@ fn delivery_row(delivery: &KarakeepDelivery) -> (adw::ActionRow, gtk::Button, gt
     row.set_subtitle_lines(0);
     let retry = gtk::Button::with_label("Retry");
     let dismiss = gtk::Button::with_label("Dismiss");
-    for button in [&retry, &dismiss] {
-        button.set_valign(gtk::Align::Center);
-        row.add_suffix(button);
-    }
+    // Keep the URL and error readable when the dialog becomes a bottom sheet.
+    let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    actions.set_valign(gtk::Align::Center);
+    actions.set_margin_top(6);
+    actions.set_margin_bottom(6);
+    actions.append(&retry);
+    actions.append(&dismiss);
+    row.add_suffix(&actions);
     retry.set_tooltip_text(Some("Retry using the current Karakeep settings"));
     dismiss.set_tooltip_text(Some("Remove this local delivery; keep the article"));
     (row, retry, dismiss)
@@ -201,6 +205,12 @@ pub fn smoke_test() -> Result<(), adw::glib::BoolError> {
         return Err(adw::glib::bool_error!("Karakeep recovery controls missing"));
     }
 
+    if row.measure(gtk::Orientation::Horizontal, -1).0 > 200 {
+        return Err(adw::glib::bool_error!(
+            "Delivery actions crowd out the article on narrow screens"
+        ));
+    }
+
     use brooklet::{
         error::BrookletError,
         model::{Account, Entry},
@@ -320,6 +330,7 @@ pub fn smoke_test() -> Result<(), adw::glib::BoolError> {
     );
     let group = adw::PreferencesGroup::new();
     let status = gtk::Label::new(None);
+    status.set_wrap(true);
     let refresh = gtk::Button::with_label("Refresh");
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
     body.append(&status);
