@@ -2,6 +2,8 @@ use crate::model::FailureKind;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BrookletError {
+    #[error("The server response was too large to process. Cached articles are still available.")]
+    ResponseTooLarge,
     #[error("This article needs an HTTP or HTTPS link without embedded credentials.")]
     InvalidArticleUrl,
     #[error("invalid service URL: {0}")]
@@ -50,7 +52,8 @@ pub enum BrookletError {
 impl BrookletError {
     pub fn failure_kind(&self) -> FailureKind {
         match self {
-            Self::InvalidArticleUrl
+            Self::ResponseTooLarge
+            | Self::InvalidArticleUrl
             | Self::InvalidServiceUrl(_)
             | Self::UnsupportedDatabase { .. }
             | Self::KarakeepResponse(_) => FailureKind::MalformedRequest,
@@ -69,7 +72,7 @@ impl BrookletError {
 
     pub fn setup_message(&self) -> String {
         match self {
-            Self::InvalidArticleUrl | Self::KarakeepResponse(_) => self.to_string(),
+            Self::ResponseTooLarge | Self::InvalidArticleUrl | Self::KarakeepResponse(_) => self.to_string(),
             Self::AccountMismatch | Self::AccountAlreadyConfigured | Self::RefreshFollowUpTimeout | Self::SyncResponse(_) | Self::UnsupportedDatabase { .. } => self.to_string(),
             Self::InvalidServiceUrl(detail) => format!("Check the Miniflux address: {detail}."),
             Self::InvalidSetup(detail) => format!("Please enter {detail}."),
@@ -99,7 +102,7 @@ impl BrookletError {
 
     pub fn karakeep_message(&self) -> String {
         match self {
-            Self::InvalidArticleUrl | Self::KarakeepResponse(_) => self.to_string(),
+            Self::ResponseTooLarge | Self::InvalidArticleUrl | Self::KarakeepResponse(_) => self.to_string(),
             Self::Http { status: 401 | 403, .. } => "Karakeep rejected the API key. Update it in Preferences, then retry the delivery.".into(),
             Self::Http { status, .. } => format!("Karakeep returned HTTP {status}. Check the endpoint or Miniflux integration, then retry."),
             Self::InvalidServiceUrl(detail) => format!("Check the Karakeep endpoint: {detail}."),
@@ -139,7 +142,8 @@ impl BrookletError {
             Self::Database(_) | Self::Storage(_) => {
                 "Brooklet could not update its local article cache.".into()
             }
-            Self::InvalidArticleUrl
+            Self::ResponseTooLarge
+            | Self::InvalidArticleUrl
             | Self::RefreshFollowUpTimeout
             | Self::KarakeepResponse(_)
             | Self::SyncResponse(_)

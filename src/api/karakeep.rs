@@ -67,15 +67,12 @@ impl KarakeepApi for ReqwestKarakeepApi {
         }
         #[derive(serde::Deserialize)]
         struct Page {
-            bookmarks: Vec<serde_json::Value>,
+            bookmarks: Vec<serde::de::IgnoredAny>,
         }
-        let page = response
-            .json::<Page>()
-            .await
-            .map_err(|source| BrookletError::Transport {
-                kind: FailureKind::MalformedRequest,
-                source,
-            })?;
+        let bytes = super::response_bytes(response, super::KARAKEEP_RESPONSE_BYTES).await?;
+        let page: Page = serde_json::from_slice(&bytes).map_err(|_| {
+            BrookletError::KarakeepResponse("the endpoint did not return a bookmarks page")
+        })?;
         let _ = page.bookmarks;
         Ok(())
     }
@@ -116,7 +113,8 @@ impl KarakeepApi for ReqwestKarakeepApi {
             kind: String,
             url: String,
         }
-        let saved = response.json::<SavedBookmark>().await.map_err(|_| {
+        let bytes = super::response_bytes(response, super::KARAKEEP_RESPONSE_BYTES).await?;
+        let saved: SavedBookmark = serde_json::from_slice(&bytes).map_err(|_| {
             BrookletError::KarakeepResponse("the endpoint returned an invalid bookmark response")
         })?;
         let returned_url = crate::services::url_policy::canonical_url(&saved.content.url).ok();

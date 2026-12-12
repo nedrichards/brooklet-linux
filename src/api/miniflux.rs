@@ -230,7 +230,9 @@ impl ReqwestMinifluxApi {
     ) -> Result<T, BrookletError> {
         let response = request.send().await.map_err(transport_error)?;
         ensure_success(response.status())?;
-        response.json().await.map_err(transport_error)
+        let bytes = super::response_bytes(response, super::MINIFLUX_RESPONSE_BYTES).await?;
+        serde_json::from_slice(&bytes)
+            .map_err(|_| BrookletError::SyncResponse("invalid Miniflux response"))
     }
 
     async fn send_empty(&self, request: reqwest::RequestBuilder) -> Result<(), BrookletError> {
@@ -582,6 +584,24 @@ mod tests {
             );
             assert!(requests.recv().is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn response_limits_cover_content_length_and_chunked_bodies() {
+        let (base, _requests) = serve(vec![
+            response(200, "abcd", &[]),
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n".into(),
+            response(200, "abc", &[]),
+        ]);
+        for _ in 0..2 {
+            let reply = reqwest::get(&base).await.unwrap();
+            assert!(matches!(
+                crate::api::response_bytes(reply, 3).await,
+                Err(BrookletError::ResponseTooLarge)
+            ));
+        }
+        let reply = reqwest::get(&base).await.unwrap();
+        assert_eq!(crate::api::response_bytes(reply, 3).await.unwrap(), b"abc");
     }
 
     #[tokio::test]
