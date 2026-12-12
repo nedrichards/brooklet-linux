@@ -292,16 +292,24 @@ pub fn begin(entry: &Entry, title: &adw::WindowTitle, content: &gtk::Box) {
     article_title.add_css_class("title-1");
     content.append(&article_title);
 
-    let mut byline = vec![entry.feed_title.clone()];
-    if let Some(author) = entry.author.as_deref() {
-        byline.push(author.to_owned());
+    let duration =
+        (entry.reading_minutes > 0).then(|| format!("{} min read", entry.reading_minutes));
+    let byline = [
+        Some(entry.feed_title.as_str()),
+        entry.author.as_deref(),
+        duration.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
+    if !byline.is_empty() {
+        let byline = label(&byline, true);
+        byline.add_css_class("dim-label");
+        content.append(&byline);
     }
-    if entry.reading_minutes > 0 {
-        byline.push(format!("{} min read", entry.reading_minutes));
-    }
-    let byline = label(&byline.join(" · "), true);
-    byline.add_css_class("dim-label");
-    content.append(&byline);
     content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 }
 

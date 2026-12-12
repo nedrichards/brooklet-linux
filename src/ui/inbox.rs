@@ -637,11 +637,19 @@ fn adjacent_position(selected: u32, count: u32, direction: i32) -> Option<u32> {
 }
 
 fn metadata(entry: &Entry) -> String {
-    let mut parts = vec![entry.feed_title.clone()];
+    let mut parts = Vec::new();
+    if !entry.feed_title.trim().is_empty() {
+        parts.push(entry.feed_title.trim().to_owned());
+    }
     if entry.read {
         parts.push("Read".into());
     }
-    if let Some(author) = entry.author.as_deref() {
+    if let Some(author) = entry
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         parts.push(author.to_owned());
     }
     if entry.reading_minutes > 0 {
@@ -668,7 +676,7 @@ fn age(published_at_ms: i64) -> Option<String> {
         .duration_since(UNIX_EPOCH)
         .ok()?
         .as_millis() as i64;
-    let seconds = now_ms.saturating_sub(published_at_ms) / 1_000;
+    let seconds = now_ms.saturating_sub(published_at_ms).max(0) / 1_000;
     Some(match seconds {
         0..=59 => "now".into(),
         60..=3_599 => format!("{}m", seconds / 60),
@@ -984,6 +992,12 @@ mod tests {
             delivery_error: None,
         };
         assert_eq!(metadata(&entry), "Example · Ada · 3 min");
+        let future = Entry {
+            published_at_ms: i64::MAX,
+            author: Some(" ".into()),
+            ..entry
+        };
+        assert_eq!(metadata(&future), "Example · 3 min · now");
     }
 
     #[test]
