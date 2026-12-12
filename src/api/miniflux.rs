@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use reqwest::{Client, Method, StatusCode, redirect::Policy};
+use reqwest::{Client, Method, StatusCode, header::HeaderValue, redirect::Policy};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use url::Url;
 
@@ -166,7 +166,7 @@ struct Subscription<'a> {
 
 pub struct ReqwestMinifluxApi {
     base: Url,
-    token: String,
+    token: HeaderValue,
     client: Client,
 }
 
@@ -189,6 +189,9 @@ impl ReqwestMinifluxApi {
             let path = format!("{}/", base.path());
             base.set_path(&path);
         }
+        let mut token = HeaderValue::from_bytes(token.as_bytes())
+            .map_err(|_| BrookletError::InvalidSetup("a valid Miniflux API token"))?;
+        token.set_sensitive(true);
         let client = Client::builder()
             .connect_timeout(std::time::Duration::from_secs(10))
             .timeout(std::time::Duration::from_secs(30))
@@ -217,7 +220,7 @@ impl ReqwestMinifluxApi {
     fn request(&self, method: Method, url: Url) -> reqwest::RequestBuilder {
         self.client
             .request(method, url)
-            .header("X-Auth-Token", &self.token)
+            .header("X-Auth-Token", self.token.clone())
             .header(reqwest::header::ACCEPT, "application/json")
     }
 
@@ -437,6 +440,20 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn token_header_is_redacted_from_request_diagnostics() {
+        let api = ReqwestMinifluxApi::for_test("http://example.invalid", "synthetic-token");
+        let request = api
+            .request(Method::GET, api.endpoint("v1/me"))
+            .build()
+            .unwrap();
+        assert!(request.headers()["X-Auth-Token"].is_sensitive());
+        assert!(!format!("{request:?}").contains("synthetic-token"));
+        assert!(
+            ReqwestMinifluxApi::new("https://example.invalid", "invalid\nvalue".into()).is_err()
+        );
+    }
 
     #[tokio::test]
     async fn validation_uses_both_endpoints_and_accepts_2_3_2() {
