@@ -271,18 +271,21 @@ impl Images {
             let url = self.slots.borrow()[index].url.clone();
             let cancel = gio::Cancellable::new();
             let weak = Rc::downgrade(self);
+            let request_cancel = cancel.clone();
             let request = self.controller.fetch_image(url, move |result| {
                 let Some(images) = weak.upgrade() else {
                     return;
                 };
-                if !images.jobs.borrow().contains_key(&index) {
+                // A completed fetch can still be awaiting dispatch on the
+                // main context after its slot was cancelled and reused.
+                if request_cancel.is_cancelled() {
                     return;
                 }
                 let Ok(bytes) = result else {
                     images.finish(index, None);
                     return;
                 };
-                let cancel = images.jobs.borrow()[&index].cancel.clone();
+                let cancel = request_cancel;
                 let controller = images.controller.clone();
                 let handle = controller.backend_handle();
                 let width = images.scroller.upgrade().map_or(760, |scroller| {
@@ -290,7 +293,7 @@ impl Images {
                 }) as u32;
                 let weak = Rc::downgrade(&images);
                 let task = glib::MainContext::default().spawn_local(async move {
-                    let decode = RuntimeFuture::new(handle, async move {
+                    let decode = RuntimeFuture::new(handle, async {
                         let decoders = controller.image_decoders();
                         let _permit = decoders
                             .acquire()
@@ -324,7 +327,9 @@ impl Images {
                         Some((frame.texture(), frame.buf_slice().len()))
                     });
                     let result = decode.await;
-                    if let Some(images) = weak.upgrade() {
+                    if !cancel.is_cancelled()
+                        && let Some(images) = weak.upgrade()
+                    {
                         images.finish(index, result);
                     }
                 });
@@ -615,14 +620,16 @@ mod tests {
             },
         ));
         context.iteration(false);
+        let request_cancel = gio::Cancellable::new();
         let job = Job {
             fetch: runtime.spawn(std::future::pending::<()>()).abort_handle(),
-            cancel: gio::Cancellable::new(),
+            cancel: request_cancel.clone(),
             decode: Some(task),
             runtime: runtime.handle().clone(),
         };
         assert!(tokio::runtime::Handle::try_current().is_err());
         drop(job);
+        assert!(request_cancel.is_cancelled());
         assert!(dropped.get());
         assert!(tokio::runtime::Handle::try_current().is_err());
     }
