@@ -2,6 +2,7 @@ use adw::prelude::*;
 use brooklet::{
     model::{DocumentBlock, Entry, Inline, ReaderPosition},
     reader::parse_document,
+    services::url_policy::resolve_http_url,
 };
 #[path = "reader_table.rs"]
 mod table_view;
@@ -100,8 +101,8 @@ pub struct ImageSlot {
 
 pub fn empty(entry: &Entry, content: &gtk::Box, message: &str) {
     content.append(&label(message, true));
-    if matches!(url::Url::parse(&entry.url), Ok(url) if matches!(url.scheme(), "http" | "https")) {
-        let link = gtk::LinkButton::with_label(&entry.url, "Open in Browser");
+    if let Some(url) = resolve_http_url(None, &entry.url) {
+        let link = gtk::LinkButton::with_label(&url, "Open in Browser");
         link.set_halign(gtk::Align::Start);
         content.append(&link);
     }
@@ -310,13 +311,7 @@ pub fn show(entry: &Entry, title: &adw::WindowTitle, content: &gtk::Box) -> Vec<
     let mut images = Vec::new();
     let blocks = parse_document(&entry.html, Some(&entry.url));
     if blocks.is_empty() {
-        content.append(&label("This article has no cached body.", true));
-        if matches!(url::Url::parse(&entry.url), Ok(url) if matches!(url.scheme(), "http" | "https"))
-        {
-            let link = gtk::LinkButton::with_label(&entry.url, "Open in Browser");
-            link.set_halign(gtk::Align::Start);
-            content.append(&link);
-        }
+        empty(entry, content, "This article has no cached body.");
     }
     for block in blocks {
         let image = if let DocumentBlock::Image { url, description } = &block {
@@ -474,8 +469,7 @@ fn block_widget(block: DocumentBlock) -> gtk::Widget {
             alt.set_justify(gtk::Justification::Center);
             alt.set_xalign(0.5);
             image.append(&alt);
-            if matches!(url::Url::parse(&url), Ok(url) if matches!(url.scheme(), "http" | "https"))
-            {
+            if let Some(url) = resolve_http_url(None, &url) {
                 let source = gtk::LinkButton::with_label(&url, "Open image");
                 source.set_halign(gtk::Align::Center);
                 image.append(&source);
@@ -528,15 +522,17 @@ fn inline_markup(inline: &[Inline]) -> String {
                 "<tt>{}</tt>",
                 adw::glib::markup_escape_text(value)
             )),
-            Inline::Link { text, url } if matches!(url::Url::parse(url), Ok(parsed) if matches!(parsed.scheme(), "http" | "https")) =>
-            {
+            Inline::Link { text, url } => {
+                let Some(url) = resolve_http_url(None, url) else {
+                    result.push_str(&inline_markup(text));
+                    continue;
+                };
                 result.push_str(&format!(
                     "<a href=\"{}\">{}</a>",
-                    adw::glib::markup_escape_text(url),
+                    adw::glib::markup_escape_text(&url),
                     inline_markup(text)
                 ));
             }
-            Inline::Link { text, .. } => result.push_str(&inline_markup(text)),
             Inline::Break => result.push('\n'),
         }
     }

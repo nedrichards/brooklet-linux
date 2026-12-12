@@ -15,7 +15,7 @@ use brooklet::{
     controller::AppController,
     error::BrookletError,
     model::{Entry, EntryPage, ReaderPosition, SUMMARY_PAGE_SIZE},
-    services::secret_store::Oo7SecretStore,
+    services::{secret_store::Oo7SecretStore, url_policy::resolve_http_url},
     setup::{AccountSetupService, MinifluxIdentityValidator},
     storage::sqlite::SqliteRepository,
     sync::{AccountSyncService, ReqwestMinifluxApiFactory},
@@ -3902,7 +3902,13 @@ fn install_reader_actions(
         let toast = toast.clone();
         move |_, _| {
             if let (Some(entry), Some(display)) = (target(), gtk::gdk::Display::default()) {
-                display.clipboard().set_text(&entry.url);
+                let Some(url) = resolve_http_url(None, &entry.url) else {
+                    toast.add_toast(adw::Toast::new(
+                        &BrookletError::InvalidArticleUrl.to_string(),
+                    ));
+                    return;
+                };
+                display.clipboard().set_text(&url);
                 toast.add_toast(adw::Toast::new("Link copied"));
             }
         }
@@ -3915,12 +3921,20 @@ fn install_reader_actions(
         let toast = toast.clone();
         move |_, _| {
             if let (Some(entry), Some(window)) = (target(), window.upgrade()) {
-                let launcher = gtk::UriLauncher::new(&entry.url);
+                let Some(url) = resolve_http_url(None, &entry.url) else {
+                    toast.add_toast(adw::Toast::new(
+                        &BrookletError::InvalidArticleUrl.to_string(),
+                    ));
+                    return;
+                };
+                let launcher = gtk::UriLauncher::new(&url);
                 launcher.launch(Some(&window), gio::Cancellable::NONE, {
                     let toast = toast.clone();
                     move |result| {
                         if let Err(error) = result {
-                            toast.add_toast(adw::Toast::new(&error.to_string()));
+                            let message = adw::Toast::new(&error.to_string());
+                            message.set_use_markup(false);
+                            toast.add_toast(message);
                         }
                     }
                 });

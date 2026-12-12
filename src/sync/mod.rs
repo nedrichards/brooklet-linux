@@ -818,8 +818,7 @@ impl SyncService for AccountSyncService {
             .karakeep_config(account.id)
             .await?
             .map_or(KarakeepRoute::Miniflux, |config| config.route);
-        let canonical_url = crate::services::url_policy::canonical_url(&entry.url)
-            .map_err(|_| BrookletError::InvalidServiceUrl("article URL is invalid".into()))?;
+        let canonical_url = crate::services::url_policy::canonical_url(&entry.url)?;
         self.repository
             .queue_karakeep(&KarakeepDelivery {
                 id: 0,

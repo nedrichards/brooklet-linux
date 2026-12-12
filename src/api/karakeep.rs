@@ -81,6 +81,8 @@ impl KarakeepApi for ReqwestKarakeepApi {
     }
 
     async fn save(&self, canonical_url: &str, title: &str) -> Result<(), BrookletError> {
+        // Older versions may have queued a non-web URL.
+        let requested_url = crate::services::url_policy::canonical_url(canonical_url)?;
         let response = self
             .client
             .post(self.endpoint.clone())
@@ -118,11 +120,9 @@ impl KarakeepApi for ReqwestKarakeepApi {
             BrookletError::KarakeepResponse("the endpoint returned an invalid bookmark response")
         })?;
         let returned_url = crate::services::url_policy::canonical_url(&saved.content.url).ok();
-        let requested_url = crate::services::url_policy::canonical_url(canonical_url).ok();
         if saved.id.trim().is_empty()
             || saved.content.kind != "link"
-            || requested_url.is_none()
-            || returned_url != requested_url
+            || returned_url.as_ref() != Some(&requested_url)
         {
             return Err(BrookletError::KarakeepResponse(
                 "the response did not identify the requested link",

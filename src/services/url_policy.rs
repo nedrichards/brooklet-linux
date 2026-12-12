@@ -144,8 +144,8 @@ pub(crate) fn service_url_with_policy(value: &str, allow_http: bool) -> Result<U
     Ok(url)
 }
 
-pub fn canonical_url(value: &str) -> Result<String, url::ParseError> {
-    let mut url = Url::parse(value.trim())?;
+pub fn canonical_url(value: &str) -> Result<String, BrookletError> {
+    let mut url = article_url(None, value).ok_or(BrookletError::InvalidArticleUrl)?;
     url.set_fragment(None);
     if matches!(
         (url.scheme(), url.port()),
@@ -161,13 +161,24 @@ pub fn canonical_url(value: &str) -> Result<String, url::ParseError> {
 }
 
 pub fn resolve_http_url(base: Option<&Url>, candidate: &str) -> Option<String> {
+    article_url(base, candidate).map(Into::into)
+}
+
+fn article_url(base: Option<&Url>, candidate: &str) -> Option<Url> {
+    if candidate.trim().is_empty() || candidate.chars().any(char::is_control) {
+        return None;
+    }
     let parsed = Url::parse(candidate)
         .or_else(|_| {
             base.ok_or(url::ParseError::RelativeUrlWithoutBase)?
                 .join(candidate)
         })
         .ok()?;
-    matches!(parsed.scheme(), "http" | "https").then(|| parsed.to_string())
+    (matches!(parsed.scheme(), "http" | "https")
+        && parsed.has_host()
+        && parsed.username().is_empty()
+        && parsed.password().is_none())
+    .then_some(parsed)
 }
 
 pub fn validate_article_image_url(value: &str) -> Result<Url, BrookletError> {
@@ -284,6 +295,29 @@ mod tests {
             Some("https://example.com/review/mini-pc")
         );
         assert_eq!(resolve_http_url(Some(&base), "javascript:alert(1)"), None);
+    }
+
+    #[test]
+    fn article_actions_and_bookmarks_only_accept_web_links_without_credentials() {
+        for value in [
+            "file:///tmp/article",
+            "mailto:example@example.com",
+            "custom:article",
+            "https://user@example.com/",
+            "https://user:pass@example.com/",
+            "https://example.com/\0article",
+            "",
+            "/relative",
+        ] {
+            assert!(resolve_http_url(None, value).is_none());
+            assert!(canonical_url(value).is_err());
+        }
+        let base = Url::parse("https://example.com/").unwrap();
+        assert!(resolve_http_url(Some(&base), "//user@other.example").is_none());
+        assert_eq!(
+            resolve_http_url(None, "HTTP://EXAMPLE.com/story?a=b#part").as_deref(),
+            Some("http://example.com/story?a=b#part")
+        );
     }
 
     #[test]

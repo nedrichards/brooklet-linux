@@ -2,6 +2,8 @@ use crate::model::FailureKind;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BrookletError {
+    #[error("This article needs an HTTP or HTTPS link without embedded credentials.")]
+    InvalidArticleUrl,
     #[error("invalid service URL: {0}")]
     InvalidServiceUrl(String),
     #[error("service request failed with HTTP {status}")]
@@ -48,7 +50,8 @@ pub enum BrookletError {
 impl BrookletError {
     pub fn failure_kind(&self) -> FailureKind {
         match self {
-            Self::InvalidServiceUrl(_)
+            Self::InvalidArticleUrl
+            | Self::InvalidServiceUrl(_)
             | Self::UnsupportedDatabase { .. }
             | Self::KarakeepResponse(_) => FailureKind::MalformedRequest,
             Self::Http { kind, .. } | Self::Transport { kind, .. } => *kind,
@@ -66,7 +69,7 @@ impl BrookletError {
 
     pub fn setup_message(&self) -> String {
         match self {
-            Self::KarakeepResponse(_) => self.to_string(),
+            Self::InvalidArticleUrl | Self::KarakeepResponse(_) => self.to_string(),
             Self::AccountMismatch | Self::AccountAlreadyConfigured | Self::RefreshFollowUpTimeout | Self::SyncResponse(_) | Self::UnsupportedDatabase { .. } => self.to_string(),
             Self::InvalidServiceUrl(detail) => format!("Check the Miniflux address: {detail}."),
             Self::InvalidSetup(detail) => format!("Please enter {detail}."),
@@ -96,7 +99,7 @@ impl BrookletError {
 
     pub fn karakeep_message(&self) -> String {
         match self {
-            Self::KarakeepResponse(_) => self.to_string(),
+            Self::InvalidArticleUrl | Self::KarakeepResponse(_) => self.to_string(),
             Self::Http { status: 401 | 403, .. } => "Karakeep rejected the API key. Update it in Preferences, then retry the delivery.".into(),
             Self::Http { status, .. } => format!("Karakeep returned HTTP {status}. Check the endpoint or Miniflux integration, then retry."),
             Self::InvalidServiceUrl(detail) => format!("Check the Karakeep endpoint: {detail}."),
@@ -136,7 +139,8 @@ impl BrookletError {
             Self::Database(_) | Self::Storage(_) => {
                 "Brooklet could not update its local article cache.".into()
             }
-            Self::RefreshFollowUpTimeout
+            Self::InvalidArticleUrl
+            | Self::RefreshFollowUpTimeout
             | Self::KarakeepResponse(_)
             | Self::SyncResponse(_)
             | Self::UnsupportedDatabase { .. } => self.to_string(),
