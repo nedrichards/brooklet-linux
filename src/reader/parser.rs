@@ -8,10 +8,36 @@ use crate::{
 };
 
 pub fn parse_document(html: &str, article_url: Option<&str>) -> Vec<DocumentBlock> {
-    let document = Html::parse_fragment(html);
+    use ego_tree::iter::Edge;
+
+    let mut document = Html::parse_fragment(html);
+    // Strip hidden subtrees before any bulk text or asset extraction, including
+    // the fallback below. Traverse iteratively before entering recursive code.
+    let mut hidden = Vec::new();
+    let mut depth = 0;
+    let mut too_deep = false;
+    for edge in document.root_element().traverse() {
+        match edge {
+            Edge::Open(node) => {
+                depth += 1;
+                too_deep |= depth > 64;
+                if let Node::Element(element) = node.value()
+                    && matches!(element.name(), "script" | "style" | "noscript" | "template")
+                {
+                    hidden.push(node.id());
+                }
+            }
+            Edge::Close(_) => depth -= 1,
+        }
+    }
+    for id in hidden {
+        document.tree.get_mut(id).expect("parsed node").detach();
+    }
     let base = article_url.and_then(|value| Url::parse(value).ok());
     let mut blocks = Vec::new();
-    walk_container(*document.root_element(), base.as_ref(), &mut blocks);
+    if !too_deep {
+        walk_container(*document.root_element(), base.as_ref(), &mut blocks);
+    }
     blocks.retain(|block| !block_is_blank(block));
     if blocks.is_empty() {
         let text =
@@ -118,7 +144,6 @@ fn walk_container(parent: NodeRef<'_, Node>, base: Option<&Url>, blocks: &mut Ve
                     blocks.push(image);
                 }
             }
-            "script" | "style" | "noscript" | "template" => {}
             "div" | "article" | "section" | "main" | "body" | "html" | "tbody" | "thead"
             | "tfoot" | "tr" | "td" | "th" => {
                 flush_loose(&mut loose, base, blocks);
@@ -397,8 +422,7 @@ fn image_block(element: &ElementRef<'_>, base: Option<&Url>) -> Option<DocumentB
         .attr("src")
         .or_else(|| element.value().attr("data-src"))?
         .trim();
-    let url = resolve_http_url(base, source)
-        .or_else(|| (base.is_none() && !source.is_empty()).then(|| source.to_owned()))?;
+    let url = resolve_http_url(base, source)?;
     let description = element
         .value()
         .attr("alt")
@@ -439,7 +463,7 @@ fn inline_node(node: NodeRef<'_, Node>, base: Option<&Url>) -> Vec<Inline> {
                     }
                 }
                 "br" => vec![Inline::Break],
-                "img" | "script" | "style" | "noscript" | "template" => Vec::new(),
+                "img" => Vec::new(),
                 _ => children(),
             }
         }
@@ -477,6 +501,32 @@ fn block_is_blank(block: &DocumentBlock) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_content_cannot_resurface_in_text_assets_or_fallback() {
+        assert!(parse_document("<script>hidden()</script><style>hidden</style>", None).is_empty());
+        let blocks = parse_document(
+            "<p>First <script>hidden()</script>last</p><pre>A<style>hidden</style>B</pre><img src='data:invalid'>",
+            None,
+        );
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(paragraph_text(&blocks[0]), "First last");
+        assert!(matches!(&blocks[1], DocumentBlock::Code { text } if text == "AB"));
+    }
+
+    #[test]
+    fn excessive_nesting_falls_back_to_visible_text_without_recursive_rendering() {
+        for tag in ["div", "em", "blockquote"] {
+            let html = format!(
+                "{}Text<script>hidden()</script>{}",
+                format!("<{tag}>").repeat(512),
+                format!("</{tag}>").repeat(512)
+            );
+            let blocks = parse_document(&html, None);
+            assert_eq!(blocks.len(), 1);
+            assert_eq!(paragraph_text(&blocks[0]), "Text");
+        }
+    }
 
     #[test]
     fn table_spans_reserve_columns_and_stop_at_row_group_boundaries() {
