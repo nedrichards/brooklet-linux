@@ -306,10 +306,16 @@ impl AccountSyncService {
         account: &crate::model::Account,
         api: &dyn MinifluxApi,
     ) -> Result<(), BrookletError> {
+        // The mutation lock keeps settings stable for this drain. Reuse the
+        // keyring lookup and connection pool, then drop the key with the batch.
+        let direct = tokio::sync::OnceCell::new();
         for delivery in self.repository.pending_karakeep(account.id).await? {
             let result = match delivery.route {
                 KarakeepRoute::Miniflux => api.save_to_integration(delivery.entry_id).await,
-                KarakeepRoute::Direct => match self.direct_karakeep_api(account.id).await {
+                KarakeepRoute::Direct => match direct
+                    .get_or_try_init(|| self.direct_karakeep_api(account.id))
+                    .await
+                {
                     Ok(client) => client.save(&delivery.canonical_url, &delivery.title).await,
                     Err(error) => Err(error),
                 },

@@ -497,6 +497,7 @@ impl SecretStore for KarakeepSecrets {
 #[derive(Default)]
 struct KarakeepServer {
     status: AtomicU16,
+    saved: Mutex<Vec<String>>,
     calls: Mutex<Vec<(String, String)>>,
 }
 struct KarakeepClient(Arc<KarakeepServer>);
@@ -513,8 +514,9 @@ impl brooklet::services::traits::KarakeepApi for KarakeepClient {
             })
         }
     }
-    async fn save(&self, _: &str, _: &str) -> Result<(), BrookletError> {
-        unreachable!("settings validation must never create a bookmark")
+    async fn save(&self, url: &str, _: &str) -> Result<(), BrookletError> {
+        self.0.saved.lock().unwrap().push(url.into());
+        Ok(())
     }
 }
 struct KarakeepFactory(Arc<KarakeepServer>);
@@ -621,6 +623,45 @@ async fn direct_settings_require_valid_endpoint_key_and_server_before_persistenc
         "good-key"
     );
     assert_eq!(*secrets.key.lock().unwrap(), Some("good-key".into()));
+    assert!(
+        direct_server.saved.lock().unwrap().is_empty(),
+        "settings validation must never create a bookmark"
+    );
+}
+
+#[tokio::test]
+async fn direct_deliveries_share_one_client_only_within_a_batch() {
+    use brooklet::model::{KarakeepConfig, KarakeepRoute};
+    let (repo, _, server) = fixture().await;
+    let direct = Arc::new(KarakeepServer::default());
+    let service = AccountSyncService::new(
+        repo.clone(),
+        Arc::new(KarakeepSecrets::default()),
+        Arc::new(Factory(server)),
+    )
+    .with_karakeep_factory(Arc::new(KarakeepFactory(direct.clone())));
+    service
+        .save_karakeep_config(
+            &KarakeepConfig {
+                route: KarakeepRoute::Direct,
+                direct_endpoint: Some("https://karakeep.example/api/v1/bookmarks".into()),
+            },
+            Some("test-key".into()),
+        )
+        .await
+        .unwrap();
+    direct.calls.lock().unwrap().clear();
+    for batch in 1..=2 {
+        for id in [42, 99] {
+            service
+                .queue_karakeep(&repo.cached_entry(1, id).await.unwrap().unwrap())
+                .await
+                .unwrap();
+        }
+        assert!(!service.flush_outgoing().await.unwrap());
+        assert_eq!(direct.calls.lock().unwrap().len(), batch);
+        assert_eq!(direct.saved.lock().unwrap().len(), batch * 2);
+    }
 }
 
 #[tokio::test]
