@@ -1,5 +1,5 @@
 use ego_tree::NodeRef;
-use scraper::{ElementRef, Html, Node, Selector};
+use scraper::{ElementRef, Html, Node};
 use url::Url;
 
 use crate::{
@@ -50,6 +50,12 @@ pub fn parse_document(html: &str, article_url: Option<&str>) -> Vec<DocumentBloc
         }
     }
     blocks
+}
+
+// All reader queries are simple tag checks. Skip the element itself just
+// like ElementRef::select, without parsing CSS selectors for each paragraph.
+fn descendants(element: ElementRef<'_>) -> impl Iterator<Item = ElementRef<'_>> {
+    element.descendants().skip(1).filter_map(ElementRef::wrap)
 }
 
 fn walk_container(parent: NodeRef<'_, Node>, base: Option<&Url>, blocks: &mut Vec<DocumentBlock>) {
@@ -121,11 +127,7 @@ fn walk_container(parent: NodeRef<'_, Node>, base: Option<&Url>, blocks: &mut Ve
             }
             "table" => {
                 flush_loose(&mut loose, base, blocks);
-                if element
-                    .select(&Selector::parse("table").expect("table selector"))
-                    .next()
-                    .is_some()
-                {
+                if descendants(element).any(|child| child.value().name() == "table") {
                     // Nested tables are typically page layout. Walk them once,
                     // retaining actual leaf tables instead of duplicating their cells.
                     walk_container(child, base, blocks);
@@ -177,7 +179,6 @@ fn flush_loose(
             .collect();
         blocks.push(DocumentBlock::Paragraph { text, inline });
     }
-    let selector = Selector::parse("img").expect("static image selector");
     for node in nodes.iter() {
         let Some(element) = ElementRef::wrap(*node) else {
             continue;
@@ -188,8 +189,8 @@ fn flush_loose(
             }
         } else {
             blocks.extend(
-                element
-                    .select(&selector)
+                descendants(element)
+                    .filter(|child| child.value().name() == "img")
                     .filter_map(|image| image_block(&image, base)),
             );
         }
@@ -295,20 +296,33 @@ fn append_list(
 }
 
 fn append_table(element: &ElementRef<'_>, base: Option<&Url>, blocks: &mut Vec<DocumentBlock>) {
-    let row_selector = Selector::parse("tr").expect("static row selector");
-    let cell_selector = Selector::parse("th, td").expect("static cell selector");
     let mut rows = Vec::new();
     let mut inline_rows = Vec::new();
     let mut cell_layout = Vec::new();
-    let mut occupied = std::collections::HashSet::new();
-    let html_rows: Vec<_> = element.select(&row_selector).collect();
+    // With rows in document order each column only needs the first row
+    // available after its latest span, independent of the table height.
+    let mut free_at = Vec::<usize>::new();
+    let html_rows: Vec<_> = descendants(*element)
+        .filter(|child| child.value().name() == "tr")
+        .collect();
+    let mut group_end = 0;
     for (row_index, row) in html_rows.iter().enumerate() {
-        let cells: Vec<_> = row.select(&cell_selector).collect();
+        if row_index == group_end {
+            let parent = row.parent();
+            group_end += html_rows[row_index..]
+                .iter()
+                .take_while(|other| other.parent() == parent)
+                .count();
+        }
+        let remaining_rows = (group_end - row_index).min(128) as u32;
+        let cells: Vec<_> = descendants(*row)
+            .filter(|child| matches!(child.value().name(), "th" | "td"))
+            .collect();
         let text: Vec<_> = cells
             .iter()
             .map(|cell| normalize_whitespace(&cell.text().collect::<Vec<_>>().join(" ")))
             .collect();
-        let mut column = 0;
+        let mut column = 0_usize;
         let mut layout = Vec::new();
         for cell in &cells {
             let column_span = cell
@@ -322,34 +336,32 @@ fn append_table(element: &ElementRef<'_>, base: Option<&Url>, blocks: &mut Vec<D
                 .attr("rowspan")
                 .and_then(|value| value.parse::<u32>().ok())
                 .unwrap_or(1);
-            let remaining_rows = html_rows[row_index..]
-                .iter()
-                .take_while(|other| other.parent() == row.parent())
-                .count() as u32;
             let row_span = if row_span == 0 {
                 // HTML's zero span extends to the end of this row group.
                 remaining_rows
             } else {
-                row_span
-            }
-            .clamp(1, remaining_rows.clamp(1, 128));
-            while (column..column + column_span)
-                .any(|column| occupied.contains(&(row_index as u32, column)))
+                row_span.min(remaining_rows)
+            };
+            let width = column_span as usize;
+            while let Some(offset) = free_at[column..]
+                .iter()
+                .take(width)
+                .position(|&next| next > row_index)
             {
-                column += 1;
+                column += offset + 1;
             }
+            let end = column + width;
+            if end > free_at.len() {
+                free_at.resize(end, 0);
+            }
+            free_at[column..end].fill(row_index + row_span as usize);
             layout.push(TableCellLayout {
-                column,
+                column: column as u32,
                 row_span,
                 column_span,
                 header: cell.value().name() == "th",
             });
-            for row in row_index as u32..row_index as u32 + row_span {
-                for col in column..column + column_span {
-                    occupied.insert((row, col));
-                }
-            }
-            column += column_span;
+            column = end;
         }
         let inline = cells
             .iter()
@@ -380,8 +392,8 @@ fn append_table(element: &ElementRef<'_>, base: Option<&Url>, blocks: &mut Vec<D
 
 fn append_media(element: &ElementRef<'_>, base: Option<&Url>, blocks: &mut Vec<DocumentBlock>) {
     let source = element.value().attr("src").or_else(|| {
-        element
-            .select(&Selector::parse("source").expect("source selector"))
+        descendants(*element)
+            .filter(|child| child.value().name() == "source")
             .find_map(|source| source.value().attr("src"))
     });
     let text = match element.value().name() {
@@ -406,12 +418,11 @@ fn append_nested_assets(
     base: Option<&Url>,
     blocks: &mut Vec<DocumentBlock>,
 ) {
-    let selector = Selector::parse("img, iframe, video, audio").expect("static asset selector");
-    for asset in element.select(&selector) {
-        if asset.value().name() == "img" {
-            blocks.extend(image_block(&asset, base));
-        } else {
-            append_media(&asset, base, blocks);
+    for asset in descendants(*element) {
+        match asset.value().name() {
+            "img" => blocks.extend(image_block(&asset, base)),
+            "iframe" | "video" | "audio" => append_media(&asset, base, blocks),
+            _ => {}
         }
     }
 }
@@ -559,6 +570,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn wide_cells_skip_partially_occupied_runs_then_reuse_expired_spans() {
+        let blocks = parse_document(
+            "<table><tr><td>A</td><td rowspan=2>B</td></tr><tr><td colspan=2>C</td></tr><tr><td colspan=2>D</td></tr></table>",
+            None,
+        );
+        let DocumentBlock::Table { cell_layout, .. } = &blocks[0] else {
+            panic!("table expected")
+        };
+        assert_eq!(cell_layout[1][0].column, 2);
+        assert_eq!(cell_layout[2][0].column, 0);
     }
 
     #[test]
