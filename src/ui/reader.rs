@@ -290,6 +290,8 @@ pub fn begin(entry: &Entry, title: &adw::WindowTitle, content: &gtk::Box) {
 
     let article_title = label(&entry.title, true);
     article_title.add_css_class("title-1");
+    article_title.set_accessible_role(gtk::AccessibleRole::Heading);
+    article_title.update_property(&[gtk::accessible::Property::Level(1)]);
     content.append(&article_title);
 
     let duration =
@@ -357,6 +359,8 @@ fn block_widget(block: DocumentBlock) -> gtk::Widget {
         } => {
             let widget = rich_label(&text, &inline);
             widget.add_css_class(if level <= 2 { "title-2" } else { "title-3" });
+            widget.set_accessible_role(gtk::AccessibleRole::Heading);
+            widget.update_property(&[gtk::accessible::Property::Level(i32::from(level))]);
             widget.upcast()
         }
         DocumentBlock::Paragraph { text, inline } => rich_label(&text, &inline).upcast(),
