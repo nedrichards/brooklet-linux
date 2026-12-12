@@ -71,13 +71,28 @@ impl ImageCache {
         };
         let _key_guard = lock.lock().await;
         let lookup = key.clone();
-        match self.database(move |db| {
-            let bytes: Option<Vec<u8>> = db.query_row("SELECT bytes FROM images WHERE url=?1 AND length(bytes)<=?2", params![lookup, MAX_ARTICLE_IMAGE_BYTES], |row| row.get(0)).optional()?;
-            if bytes.is_some() { db.execute("UPDATE images SET accessed=(SELECT COALESCE(MAX(accessed),0)+1 FROM images) WHERE url=?1", [&lookup])?; }
-            Ok(bytes)
-        }).await {
+        match self
+            .database(move |db| {
+                let bytes: Option<Vec<u8>> = db
+                    .query_row(
+                        "SELECT bytes FROM images WHERE url=?1 AND length(bytes)<=?2",
+                        params![lookup, MAX_ARTICLE_IMAGE_BYTES],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if bytes.is_some() {
+                    db.execute(
+                        "UPDATE images SET accessed=(SELECT MAX(accessed)+1 FROM images)
+                     WHERE url=?1 AND accessed < (SELECT MAX(accessed) FROM images)",
+                        [&lookup],
+                    )?;
+                }
+                Ok(bytes)
+            })
+            .await
+        {
             Ok(Some(bytes)) if bytes.len() <= MAX_ARTICLE_IMAGE_BYTES => return Ok(bytes),
-            Ok(_) => {},
+            Ok(_) => {}
             Err(error) => tracing::warn!(%error, "image cache unavailable; fetching image"),
         }
         let _download = self
@@ -92,12 +107,15 @@ impl ImageCache {
             ));
         }
         if bytes.len() as u64 <= self.budget {
-            let stored = bytes.clone();
+            // Keep ownership across the blocking write so a cache failure still
+            // returns the original image without cloning its entire payload.
+            let bytes = Arc::new(bytes);
+            let stored = Arc::clone(&bytes);
             let cache = self.clone();
             if let Err(error) = self.database(move |db| {
                 if cache.generation.load(Ordering::Acquire) != generation { return Ok(()); }
                 let transaction = db.transaction()?;
-                transaction.execute("INSERT OR REPLACE INTO images(url,bytes,accessed) VALUES(?1,?2,(SELECT COALESCE(MAX(accessed),0)+1 FROM images))", params![key, stored])?;
+                transaction.execute("INSERT OR REPLACE INTO images(url,bytes,accessed) VALUES(?1,?2,(SELECT COALESCE(MAX(accessed),0)+1 FROM images))", params![key, stored.as_slice()])?;
                 let (mut total, mut count): (u64, u64) = transaction.query_row("SELECT COALESCE(SUM(length(bytes)),0),COUNT(*) FROM images", [], |row| Ok((row.get(0)?,row.get(1)?)))?;
                 while total > cache.budget || count > MAX_IMAGE_CACHE_ENTRIES {
                     let (oldest, size): (String,u64) = transaction.query_row("SELECT url,length(bytes) FROM images ORDER BY accessed,url LIMIT 1", [], |row| Ok((row.get(0)?,row.get(1)?)))?;
@@ -107,6 +125,7 @@ impl ImageCache {
                 db.execute_batch("PRAGMA incremental_vacuum(256)")?;
                 Ok(())
             }).await { tracing::warn!(%error, "image cache write failed"); }
+            return Ok(Arc::unwrap_or_clone(bytes));
         }
         Ok(bytes)
     }
@@ -181,6 +200,23 @@ mod tests {
             vec![1; 4]
         );
     }
+    #[tokio::test]
+    async fn writes_reuse_the_download_buffer_and_repeat_hits_skip_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = cache(dir.path(), 32);
+        let data = vec![1; 8];
+        let address = data.as_ptr();
+        let result = cache
+            .get_or_fetch("https://example.com/one", || async { Ok(data) })
+            .await
+            .unwrap();
+        assert_eq!(address, result.as_ptr());
+        let changes = || cache.database(|db| Ok(db.total_changes()));
+        let before = changes().await.unwrap();
+        assert_eq!(put(&cache, "one", 2).await, result);
+        assert_eq!(changes().await.unwrap(), before);
+    }
+
     #[tokio::test]
     async fn lru_eviction_respects_recent_reads_and_clear() {
         let dir = tempfile::tempdir().unwrap();
