@@ -2212,14 +2212,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/jiff/jiff-1.1.0.crate",
-        "sha256": "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92",
-        "dest": "cargo/vendor/jiff-1.1.0"
+        "url": "https://static.crates.io/crates/jiff/jiff-1.1.1.crate",
+        "sha256": "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec",
+        "dest": "cargo/vendor/jiff-1.1.1"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92\", \"files\": {}}",
-        "dest": "cargo/vendor/jiff-1.1.0",
+        "contents": "{\"package\": \"9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec\", \"files\": {}}",
+        "dest": "cargo/vendor/jiff-1.1.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -2238,14 +2238,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/jiff-core/jiff-core-1.1.0.crate",
-        "sha256": "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79",
-        "dest": "cargo/vendor/jiff-core-1.1.0"
+        "url": "https://static.crates.io/crates/jiff-core/jiff-core-1.1.1.crate",
+        "sha256": "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c",
+        "dest": "cargo/vendor/jiff-core-1.1.1"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79\", \"files\": {}}",
-        "dest": "cargo/vendor/jiff-core-1.1.0",
+        "contents": "{\"package\": \"b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c\", \"files\": {}}",
+        "dest": "cargo/vendor/jiff-core-1.1.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -2264,14 +2264,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/jiff-static/jiff-static-1.1.0.crate",
-        "sha256": "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3",
-        "dest": "cargo/vendor/jiff-static-1.1.0"
+        "url": "https://static.crates.io/crates/jiff-static/jiff-static-1.1.1.crate",
+        "sha256": "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b",
+        "dest": "cargo/vendor/jiff-static-1.1.1"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3\", \"files\": {}}",
-        "dest": "cargo/vendor/jiff-static-1.1.0",
+        "contents": "{\"package\": \"b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b\", \"files\": {}}",
+        "dest": "cargo/vendor/jiff-static-1.1.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
