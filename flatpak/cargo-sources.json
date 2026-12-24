@@ -2602,14 +2602,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/mio/mio-1.2.4.crate",
-        "sha256": "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee",
-        "dest": "cargo/vendor/mio-1.2.4"
+        "url": "https://static.crates.io/crates/mio/mio-1.2.6.crate",
+        "sha256": "2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b",
+        "dest": "cargo/vendor/mio-1.2.6"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee\", \"files\": {}}",
-        "dest": "cargo/vendor/mio-1.2.4",
+        "contents": "{\"package\": \"2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b\", \"files\": {}}",
+        "dest": "cargo/vendor/mio-1.2.6",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4227,14 +4227,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/tokio/tokio-1.54.2.crate",
-        "sha256": "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312",
-        "dest": "cargo/vendor/tokio-1.54.2"
+        "url": "https://static.crates.io/crates/tokio/tokio-1.55.0.crate",
+        "sha256": "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e",
+        "dest": "cargo/vendor/tokio-1.55.0"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312\", \"files\": {}}",
-        "dest": "cargo/vendor/tokio-1.54.2",
+        "contents": "{\"package\": \"ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e\", \"files\": {}}",
+        "dest": "cargo/vendor/tokio-1.55.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -4729,6 +4729,19 @@
         "type": "inline",
         "contents": "{\"package\": \"a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88\", \"files\": {}}",
         "dest": "cargo/vendor/weezl-0.1.12",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/windows-link/windows-link-0.101.0.crate",
+        "sha256": "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4",
+        "dest": "cargo/vendor/windows-link-0.101.0"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4\", \"files\": {}}",
+        "dest": "cargo/vendor/windows-link-0.101.0",
         "dest-filename": ".cargo-checksum.json"
     },
     {
