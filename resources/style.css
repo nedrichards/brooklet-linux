@@ -51,12 +51,16 @@ listview.article-list > row:focus-visible {
   padding: 6px 16px 6px 0;
 }
 
-.reader-code,
+label.reader-code,
 .reader-table,
 .reader-image-placeholder {
   background: color-mix(in srgb, currentColor 7%, transparent);
   border-radius: 12px;
   padding: 14px;
+}
+
+textview.reader-code {
+  border-radius: 12px;
 }
 
 .setup-error {

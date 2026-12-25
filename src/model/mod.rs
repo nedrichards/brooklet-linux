@@ -126,6 +126,8 @@ pub enum DocumentBlock {
     },
     Code {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language: Option<String>,
     },
     ListItem {
         text: String,

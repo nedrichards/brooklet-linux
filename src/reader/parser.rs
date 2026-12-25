@@ -109,6 +109,7 @@ fn walk_container(parent: NodeRef<'_, Node>, base: Option<&Url>, blocks: &mut Ve
                 flush_loose(&mut loose, base, blocks);
                 blocks.push(DocumentBlock::Code {
                     text: element.text().collect::<String>(),
+                    language: code_language(&element),
                 });
                 append_nested_assets(&element, base, blocks);
             }
@@ -482,6 +483,23 @@ fn inline_node(node: NodeRef<'_, Node>, base: Option<&Url>) -> Vec<Inline> {
     }
 }
 
+fn code_language(pre: &ElementRef<'_>) -> Option<String> {
+    // A language on the nested code element takes precedence over the wrapper.
+    pre.child_elements()
+        .filter(|child| child.value().name() == "code")
+        .chain(std::iter::once(*pre))
+        .flat_map(|element| element.value().classes())
+        .filter_map(|class| class.strip_prefix("language-"))
+        .find(|language| {
+            !language.is_empty()
+                && language.len() <= 48
+                && language.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'+' | b'#')
+                })
+        })
+        .map(str::to_ascii_lowercase)
+}
+
 fn node_text(node: NodeRef<'_, Node>) -> String {
     match node.value() {
         Node::Text(text) => text.text.to_string(),
@@ -501,7 +519,7 @@ fn block_is_blank(block: &DocumentBlock) -> bool {
         DocumentBlock::Heading { text, .. }
         | DocumentBlock::Paragraph { text, .. }
         | DocumentBlock::Quote { text, .. }
-        | DocumentBlock::Code { text }
+        | DocumentBlock::Code { text, .. }
         | DocumentBlock::ListItem { text, .. }
         | DocumentBlock::Caption { text, .. } => text.is_empty(),
         DocumentBlock::Table { rows, .. } => rows.is_empty(),
@@ -522,7 +540,37 @@ mod tests {
         );
         assert_eq!(blocks.len(), 2);
         assert_eq!(paragraph_text(&blocks[0]), "First last");
-        assert!(matches!(&blocks[1], DocumentBlock::Code { text } if text == "AB"));
+        assert!(matches!(&blocks[1], DocumentBlock::Code { text, .. } if text == "AB"));
+    }
+
+    #[test]
+    fn code_blocks_keep_language_hints_and_literal_text() {
+        let blocks = parse_document(
+            concat!(
+                "<pre class='language-text'><code class='example language-Rust'>",
+                "  let x = &lt;tag&gt;;\n</code></pre>",
+                "<pre class='language-Python'><code>pass</code></pre>",
+                "<pre class='language-'>plain</pre>",
+            ),
+            None,
+        );
+        assert_eq!(
+            blocks,
+            [
+                DocumentBlock::Code {
+                    text: "  let x = <tag>;\n".into(),
+                    language: Some("rust".into()),
+                },
+                DocumentBlock::Code {
+                    text: "pass".into(),
+                    language: Some("python".into()),
+                },
+                DocumentBlock::Code {
+                    text: "plain".into(),
+                    language: None,
+                },
+            ]
+        );
     }
 
     #[test]

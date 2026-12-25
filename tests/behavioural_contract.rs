@@ -119,7 +119,7 @@ fn block_text(block: &DocumentBlock) -> Option<&str> {
         DocumentBlock::Heading { text, .. }
         | DocumentBlock::Paragraph { text, .. }
         | DocumentBlock::Quote { text, .. }
-        | DocumentBlock::Code { text }
+        | DocumentBlock::Code { text, .. }
         | DocumentBlock::ListItem { text, .. }
         | DocumentBlock::Caption { text, .. } => Some(text),
         DocumentBlock::Table { .. } | DocumentBlock::Image { .. } => None,

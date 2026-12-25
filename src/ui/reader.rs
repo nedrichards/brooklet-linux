@@ -369,12 +369,7 @@ fn block_widget(block: DocumentBlock) -> gtk::Widget {
             widget.add_css_class("reader-quote");
             widget.upcast()
         }
-        DocumentBlock::Code { text } => {
-            let widget = label(&text, true);
-            widget.add_css_class("monospace");
-            widget.add_css_class("reader-code");
-            widget.upcast()
-        }
+        DocumentBlock::Code { text, language } => code_widget(&text, language.as_deref()),
         DocumentBlock::ListItem {
             text,
             ordered,
@@ -489,6 +484,62 @@ fn block_widget(block: DocumentBlock) -> gtk::Widget {
             image.upcast()
         }
     }
+}
+
+fn code_widget(text: &str, language: Option<&str>) -> gtk::Widget {
+    // Feed content is untrusted. Keep unusually large blocks readable without
+    // sending them through the syntax engine on the UI thread.
+    let language = language.filter(|_| text.len() <= 64 * 1024).and_then(|id| {
+        let id = match id {
+            "bash" | "shell" | "sh" | "zsh" => "sh",
+            "c++" => "cpp",
+            "c#" | "csharp" => "c-sharp",
+            "js" => "javascript",
+            "py" | "python" => "python3",
+            "rs" => "rust",
+            "ts" => "typescript",
+            "yml" => "yaml",
+            other => other,
+        };
+        sourceview5::LanguageManager::default().language(id)
+    });
+
+    let widget = if let Some(language) = language {
+        let buffer = sourceview5::Buffer::builder()
+            .language(&language)
+            .highlight_matching_brackets(false)
+            .highlight_syntax(true)
+            .build();
+        buffer.set_text(text);
+        adw::StyleManager::default()
+            .bind_property("dark", &buffer, "style-scheme")
+            .transform_to(|_, dark: bool| {
+                let name = if dark { "Adwaita-dark" } else { "Adwaita" };
+                sourceview5::StyleSchemeManager::default().scheme(name)
+            })
+            .sync_create()
+            .build();
+
+        sourceview5::View::builder()
+            .buffer(&buffer)
+            .editable(false)
+            .cursor_visible(false)
+            .monospace(true)
+            .top_margin(14)
+            .bottom_margin(14)
+            .left_margin(14)
+            .right_margin(14)
+            .overflow(gtk::Overflow::Hidden)
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .build()
+            .upcast::<gtk::Widget>()
+    } else {
+        let widget = label(text, true);
+        widget.add_css_class("monospace");
+        widget.upcast()
+    };
+    widget.add_css_class("reader-code");
+    widget
 }
 
 fn label(text: &str, wrap: bool) -> gtk::Label {

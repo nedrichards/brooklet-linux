@@ -3967,6 +3967,32 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/sourceview5/sourceview5-0.11.2.crate",
+        "sha256": "a5b64e13e9ae8d8e35529a2d32d80c7ecd60ffb348c1188b5b790676f5d5b50c",
+        "dest": "cargo/vendor/sourceview5-0.11.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"a5b64e13e9ae8d8e35529a2d32d80c7ecd60ffb348c1188b5b790676f5d5b50c\", \"files\": {}}",
+        "dest": "cargo/vendor/sourceview5-0.11.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/sourceview5-sys/sourceview5-sys-0.11.2.crate",
+        "sha256": "23a6d23d5b5a052b39ad92ff8ab0730cff284378d7f97012368317a5e622452e",
+        "dest": "cargo/vendor/sourceview5-sys-0.11.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"23a6d23d5b5a052b39ad92ff8ab0730cff284378d7f97012368317a5e622452e\", \"files\": {}}",
+        "dest": "cargo/vendor/sourceview5-sys-0.11.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/sqlite-wasm-rs/sqlite-wasm-rs-0.7.1.crate",
         "sha256": "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468",
         "dest": "cargo/vendor/sqlite-wasm-rs-0.7.1"

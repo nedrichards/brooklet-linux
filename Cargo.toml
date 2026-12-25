@@ -11,7 +11,7 @@ exclude = ["build/**", "_build/**", "target/**", ".flatpak-builder/**"]
 
 [features]
 default = []
-gui = ["dep:adw", "dep:gtk", "dep:glycin"]
+gui = ["dep:adw", "dep:gtk", "dep:glycin", "dep:sourceview5"]
 
 [[bin]]
 name = "brooklet"
@@ -38,6 +38,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 url = { version = "2.5.8", features = ["serde"] }
 oo7 = "0.7.2"
 glycin = { version = "4.0.2", default-features = false, features = ["gdk4", "tokio"], optional = true }
+
+sourceview5 = { version = "0.11.2", optional = true }
 
 [dependencies.gtk]
 package = "gtk4"
