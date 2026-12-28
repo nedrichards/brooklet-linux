@@ -154,27 +154,30 @@ class ReleaseTests(unittest.TestCase):
 
 
 class DependabotWorkflowTests(unittest.TestCase):
-    def test_single_generator_and_unconditional_explicit_dispatch(self):
+    def test_single_generator_pushes_with_the_scoped_app_token(self):
         root = HERE.parent.parent
         workflows = root / ".github/workflows"
         self.assertFalse((workflows / "dependabot-cargo-sources.yml").exists())
         workflow = (workflows / "dependabot-flatpak-sources.yml").read_text()
-        validation = workflow.split("- name: Validate the Dependabot branch", 1)[1]
-        self.assertNotIn("if:", validation)
-        command = validation.split("run: ", 1)[1].strip()
+        self.assertNotIn("actions: write", workflow)
+        self.assertNotIn("gh workflow run", workflow)
+        self.assertEqual(workflow.count("if: steps.sync.outputs.changed == 'true'"), 2)
+        push = workflow.split("- name: Push generated sources", 1)[1]
+        self.assertIn("GH_TOKEN: ${{ steps.updater-token.outputs.token }}", push)
+        command = push.split("run: |\n", 1)[1]
         with tempfile.TemporaryDirectory() as tmp:
-            gh = Path(tmp) / "gh"
-            gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$DISPATCH_LOG"\n')
-            gh.chmod(0o755)
-            log = Path(tmp) / "dispatch"
+            git = Path(tmp) / "git"
+            git.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$PUSH_LOG"\n')
+            git.chmod(0o755)
+            log = Path(tmp) / "push"
             subprocess.run(
                 ["/bin/sh", "-eu", "-c", command], cwd=tmp, check=True,
-                env={**os.environ, "PATH": f"{tmp}:/usr/bin", "GH_REPO": "owner/brooklet-linux",
-                     "HEAD_BRANCH": "dependabot/cargo/example", "DISPATCH_LOG": str(log)},
+                env={**os.environ, "PATH": f"{tmp}:/usr/bin",
+                     "HEAD_BRANCH": "dependabot/cargo/example", "PUSH_LOG": str(log)},
             )
             self.assertEqual(log.read_text().splitlines(), [
-                "workflow", "run", "ci.yml", "--repo", "owner/brooklet-linux",
-                "--ref", "dependabot/cargo/example",
+                "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+                "push", "origin", "HEAD:refs/heads/dependabot/cargo/example",
             ])
 
 if __name__ == "__main__":
