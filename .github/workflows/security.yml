@@ -35,8 +35,9 @@ jobs:
         if: github.event_name != 'schedule'
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          # Zbus is intentionally held until glycin supports the newer zbus release.
-          ignore: RUSTSEC-2026-0724
+          # Temporary exceptions for the locked zbus and zvariant versions.
+          # Recheck when patch updates land and when Glycin migrates for GNOME 52.
+          ignore: RUSTSEC-2026-0724,RUSTSEC-2026-0740,RUSTSEC-2026-0741
       # audit-check creates GitHub issues for advisories on schedule events.
       # Issues are disabled in this repository, so run the same RustSec audit
       # directly for the scheduled check instead.
