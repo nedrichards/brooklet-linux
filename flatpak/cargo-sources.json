@@ -3967,14 +3967,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/sourceview5/sourceview5-0.11.2.crate",
-        "sha256": "a5b64e13e9ae8d8e35529a2d32d80c7ecd60ffb348c1188b5b790676f5d5b50c",
-        "dest": "cargo/vendor/sourceview5-0.11.2"
+        "url": "https://static.crates.io/crates/sourceview5/sourceview5-0.11.3.crate",
+        "sha256": "44f7611f8df7133b9cec702bf3fdb392125cc4eb1260c26185d08afcec852017",
+        "dest": "cargo/vendor/sourceview5-0.11.3"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"a5b64e13e9ae8d8e35529a2d32d80c7ecd60ffb348c1188b5b790676f5d5b50c\", \"files\": {}}",
-        "dest": "cargo/vendor/sourceview5-0.11.2",
+        "contents": "{\"package\": \"44f7611f8df7133b9cec702bf3fdb392125cc4eb1260c26185d08afcec852017\", \"files\": {}}",
+        "dest": "cargo/vendor/sourceview5-0.11.3",
         "dest-filename": ".cargo-checksum.json"
     },
     {
